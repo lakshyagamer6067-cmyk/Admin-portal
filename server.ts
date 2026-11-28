@@ -1,16 +1,36 @@
 import 'dotenv/config';
 import express from 'express';
 import crypto from 'crypto';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import nodemailer from 'nodemailer';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import {
+  hydrateFromSupabase,
+  upsertSupabaseApplication,
+  deleteSupabaseApplication,
+  upsertSupabaseProduct,
+  deleteSupabaseProduct,
+  upsertSupabaseOffer,
+  deleteSupabaseOffer,
+  upsertSupabaseMessage,
+  insertSupabaseEmailLog,
+  saveSupabaseSetting,
+  uploadDocumentToSupabaseStorage,
+  createSignedDocumentUrl,
+  getInMemoryDocument,
+  supabaseSignUp,
+  supabaseSignIn,
+  supabaseGetUser,
+  isSupabaseConfigured,
+} from './src/db/supabase.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json({ limit: '10mb' }));
+app.use(express.json({ limit: '25mb' }));
 
 // Ephemeral HMAC secret fallback when SESSION_SECRET is not set in env
 const SESSION_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
@@ -66,6 +86,50 @@ function verifySessionToken(token: string): { email: string; role: string } | nu
   } catch {
     return null;
   }
+}
+
+const customerAccounts: Record<string, { id: string; email: string; fullName: string; salt: string; hash: string }> = {};
+
+function createCustomerToken(user: { id: string; email: string; fullName: string }): string {
+  const payload = JSON.stringify({
+    id: user.id,
+    email: user.email,
+    fullName: user.fullName,
+    role: 'customer',
+    exp: Date.now() + TOKEN_TTL_MS,
+  });
+  const encoded = Buffer.from(payload).toString('base64url');
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyCustomerToken(token: string): { id: string; email: string; fullName: string } | null {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [encoded, sig] = parts;
+    const expectedSig = crypto.createHmac('sha256', SESSION_SECRET).update(encoded).digest('base64url');
+    if (!timingSafeMatch(sig, expectedSig)) return null;
+    const decoded = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!decoded || decoded.role !== 'customer' || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
+      return null;
+    }
+    return { id: String(decoded.id || ''), email: String(decoded.email || ''), fullName: String(decoded.fullName || '') };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCustomerFromRequest(req: express.Request): Promise<{ id: string; email: string; fullName: string } | null> {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  if (isSupabaseConfigured()) {
+    const sbUser = await supabaseGetUser(token);
+    if (sbUser) return sbUser;
+  }
+  return verifyCustomerToken(token);
 }
 
 function requireAdmin(req: express.Request, res: express.Response, next: express.NextFunction) {
@@ -533,6 +597,7 @@ async function sendOwnerEmailAlert(appData: any, isTest = false): Promise<EmailN
   db.emailLogs.unshift(logEntry);
   if (db.emailLogs.length > 100) db.emailLogs.pop();
 
+  void insertSupabaseEmailLog(logEntry);
   broadcastAdminEvent('new_email_notification', logEntry);
   return logEntry;
 }
@@ -682,6 +747,8 @@ async function sendApplicantStatusEmail(
     sentAt: logEntry.sentAt
   });
 
+  void insertSupabaseEmailLog(logEntry);
+  void upsertSupabaseApplication(appData);
   broadcastAdminEvent('new_email_notification', logEntry);
   return logEntry;
 }
@@ -695,11 +762,149 @@ function getRealStats() {
   };
 }
 
+let supabaseHydrated = false;
+let supabaseHydrationPromise: Promise<void> | null = null;
+
+async function ensureSupabaseHydrated() {
+  if (supabaseHydrated) return;
+  if (!supabaseHydrationPromise) {
+    supabaseHydrationPromise = hydrateFromSupabase({
+      db,
+      siteConfig,
+      emailConfig,
+      adminCredentials,
+      initialProducts,
+      initialOffers,
+    })
+      .then((ok) => {
+        if (ok) supabaseHydrated = true;
+      })
+      .finally(() => {
+        supabaseHydrationPromise = null;
+      });
+  }
+  await supabaseHydrationPromise;
+}
+
+app.use('/api', async (_req, _res, next) => {
+  try {
+    await ensureSupabaseHydrated();
+  } catch (err) {
+    console.warn('Supabase sync skipped:', err);
+  }
+  next();
+});
+
 // ----------------------------------------------------------------------
 // PUBLIC ENDPOINTS
 // ----------------------------------------------------------------------
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok', time: new Date().toISOString() });
+});
+
+// ----------------------------------------------------------------------
+// CUSTOMER AUTHENTICATION ENDPOINTS (Supabase Auth + Fallback)
+// ----------------------------------------------------------------------
+app.post('/api/auth/signup', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  const fullName = String(req.body?.fullName || '').trim();
+
+  if (!email || !email.includes('@')) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  if (isSupabaseConfigured()) {
+    const result = await supabaseSignUp(email, password, fullName || email.split('@')[0]);
+    if ('error' in result) {
+      if (result.error !== 'SUPABASE_NOT_CONFIGURED') {
+        return res.status(result.status || 400).json({ error: result.error });
+      }
+    } else {
+      const matchedApps = db.applications.filter(a => a.email.toLowerCase() === result.user.email.toLowerCase());
+      return res.status(201).json({
+        token: result.token,
+        user: result.user,
+        applications: matchedApps.map(buildLoyaltyProfile),
+      });
+    }
+  }
+
+  if (customerAccounts[email]) {
+    return res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+  }
+  const { salt, hash } = hashPassword(password);
+  const newUser = {
+    id: 'cust-' + crypto.randomBytes(6).toString('hex'),
+    email,
+    fullName: fullName || email.split('@')[0],
+    salt,
+    hash,
+  };
+  customerAccounts[email] = newUser;
+  const token = createCustomerToken({ id: newUser.id, email: newUser.email, fullName: newUser.fullName });
+  const matchedApps = db.applications.filter(a => a.email.toLowerCase() === email);
+  return res.status(201).json({
+    token,
+    user: { id: newUser.id, email: newUser.email, fullName: newUser.fullName },
+    applications: matchedApps.map(buildLoyaltyProfile),
+  });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Email and password are required.' });
+  }
+
+  if (isSupabaseConfigured()) {
+    const result = await supabaseSignIn(email, password);
+    if ('error' in result) {
+      if (result.error !== 'SUPABASE_NOT_CONFIGURED') {
+        return res.status(result.status || 401).json({ error: result.error });
+      }
+    } else {
+      const matchedApps = db.applications.filter(a => a.email.toLowerCase() === result.user.email.toLowerCase());
+      return res.json({
+        token: result.token,
+        user: result.user,
+        applications: matchedApps.map(buildLoyaltyProfile),
+      });
+    }
+  }
+
+  const account = customerAccounts[email];
+  if (!account) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  const { hash } = hashPassword(password, account.salt);
+  if (!timingSafeMatch(hash, account.hash)) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+  const token = createCustomerToken({ id: account.id, email: account.email, fullName: account.fullName });
+  const matchedApps = db.applications.filter(a => a.email.toLowerCase() === email);
+  return res.json({
+    token,
+    user: { id: account.id, email: account.email, fullName: account.fullName },
+    applications: matchedApps.map(buildLoyaltyProfile),
+  });
+});
+
+app.get('/api/auth/me', async (req, res) => {
+  const user = await resolveCustomerFromRequest(req);
+  if (!user) {
+    return res.status(401).json({ error: 'Unauthorized: Please sign in.' });
+  }
+  const matchedApps = db.applications.filter(a => a.email.toLowerCase() === user.email.toLowerCase());
+  res.json({
+    user,
+    applications: matchedApps.map(buildLoyaltyProfile),
+  });
 });
 
 app.get('/api/public-summary', (_req, res) => {
@@ -759,6 +964,55 @@ app.get('/api/applications/:id', (req, res) => {
   });
 });
 
+function getLoyaltyTierDetails(points: number) {
+  if (points >= 3500) {
+    return {
+      name: 'Platinum',
+      label: 'Platinum Member',
+      description: 'Elite Factory Ambassador — Maximum rewards priority, VIP warranty support & ₹1,500+ voucher access.',
+      minPoints: 3500,
+      nextTierName: null,
+      nextTierPoints: null,
+      pointsToNext: 0,
+      perks: ['VIP Priority Payout Desk', '₹1,500 OFF Mega Vouchers', 'Dedicated Warranty Care']
+    };
+  }
+  if (points >= 2000) {
+    return {
+      name: 'Gold',
+      label: 'Gold Member',
+      description: 'VIP Savings Tier — Unlocks ₹1,500 OFF mega vouchers, priority delivery & bonus exchange perks.',
+      minPoints: 2000,
+      nextTierName: 'Platinum',
+      nextTierPoints: 3500,
+      pointsToNext: 3500 - points,
+      perks: ['₹1,500 OFF Voucher Unlocked', 'Priority Hub Dispatch', 'Bonus Exchange Priority']
+    };
+  }
+  if (points >= 1000) {
+    return {
+      name: 'Silver',
+      label: 'Silver Member',
+      description: 'Active Rewards Tier — Unlocks ₹500 OFF discount vouchers & fast-track KYC verification.',
+      minPoints: 1000,
+      nextTierName: 'Gold',
+      nextTierPoints: 2000,
+      pointsToNext: 2000 - points,
+      perks: ['₹500 OFF Voucher Unlocked', 'Fast-Track KYC Check', '+500 Pts Referral Bonus']
+    };
+  }
+  return {
+    name: 'Bronze',
+    label: 'Bronze Member',
+    description: 'Starter Rewards Tier — Earn points from your TV purchase, subsidy bonus & friend referrals.',
+    minPoints: 0,
+    nextTierName: 'Silver',
+    nextTierPoints: 1000,
+    pointsToNext: 1000 - points,
+    perks: ['₹100 OFF Starter Voucher', '+250 Welcome Points', 'Refer a Friend Access']
+  };
+}
+
 function buildLoyaltyProfile(found: any) {
   const matchedProd = db.products.find(p => p.name === found.tvModel);
   const tvPrice = matchedProd ? matchedProd.price : 25000;
@@ -769,6 +1023,7 @@ function buildLoyaltyProfile(found: any) {
   const redeemedPoints = Number(found.redeemedPoints) || 0;
   const totalPoints = 250 + purchaseCoins + subsidyBonusCoins + referralBonusPoints + welcomeReferralBonus;
   const availablePoints = Math.max(0, totalPoints - redeemedPoints);
+  const tierInfo = getLoyaltyTierDetails(totalPoints);
 
   if (!found.referralCode) {
     found.referralCode = 'SNX-REF-' + String(found.id).slice(-6).toUpperCase();
@@ -787,7 +1042,8 @@ function buildLoyaltyProfile(found: any) {
     subsidyMonths: found.subsidyMonths,
     monthlySubsidyAmount: found.monthlySubsidyAmount,
     totalSubsidyAmount: found.totalSubsidyAmount,
-    tier: availablePoints >= 3000 ? 'Platinum Member' : (availablePoints >= 1500 ? 'Gold Member' : 'Silver Member'),
+    tier: tierInfo.label,
+    tierInfo,
     totalPoints,
     availablePoints,
     redeemedPoints,
@@ -811,6 +1067,255 @@ function buildLoyaltyProfile(found: any) {
   };
 }
 
+function escapeXml(str: unknown): string {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getRankedLeaderboard(limit = 100) {
+  return db.applications
+    .map(appItem => {
+      const profile = buildLoyaltyProfile(appItem);
+      const nameParts = String(profile.fullName || 'Member').trim().split(/\s+/);
+      const displayName =
+        nameParts.length > 1
+          ? `${nameParts[0]} ${nameParts[1][0]?.toUpperCase() || ''}.`
+          : nameParts[0] || 'Member';
+      return {
+        applicationId: String(appItem.id || ''),
+        displayName,
+        district: profile.district || 'Maharashtra',
+        state: profile.state || '',
+        tier: profile.tierInfo?.name || 'Bronze',
+        referralsCount: profile.referralsCount || 0,
+        referralBonusPoints: profile.referralBonusPoints || 0,
+        totalPoints: profile.totalPoints || 0,
+        referralCode: profile.referralCode || '',
+      };
+    })
+    .sort((a, b) => {
+      if (b.totalPoints !== a.totalPoints) return b.totalPoints - a.totalPoints;
+      return b.referralsCount - a.referralsCount;
+    })
+    .map((entry, idx) => ({
+      rank: idx + 1,
+      ...entry,
+    }))
+    .slice(0, limit);
+}
+
+app.get('/api/loyalty/leaderboard', (req, res) => {
+  const q = String(req.query?.q || '').trim().toLowerCase();
+  const requestedLimit = Math.min(200, Math.max(10, Number(req.query?.limit) || 100));
+  const allRanked = getRankedLeaderboard(Math.max(requestedLimit, db.applications.length));
+  const ranked = q
+    ? allRanked.filter(
+        e =>
+          e.displayName.toLowerCase().includes(q) ||
+          e.applicationId.toLowerCase().includes(q) ||
+          e.referralCode.toLowerCase().includes(q) ||
+          e.district.toLowerCase().includes(q)
+      )
+    : allRanked.slice(0, requestedLimit);
+
+  res.json({
+    leaderboard: ranked,
+    totalParticipants: db.applications.length,
+  });
+});
+
+app.get('/api/loyalty/og-card.svg', (req, res) => {
+  const refCode = String(req.query?.ref || '').trim();
+  const allRanked = getRankedLeaderboard(Math.max(10, db.applications.length));
+  const currentEntry = refCode
+    ? allRanked.find(e => e.referralCode.toLowerCase() === refCode.toLowerCase())
+    : undefined;
+  const topThree = allRanked.slice(0, 3);
+
+  const headline = currentEntry
+    ? `Rank #${currentEntry.rank} • ${currentEntry.displayName}`
+    : 'Sainex Referral Leaderboard';
+  const subheadline = currentEntry
+    ? `${currentEntry.tier} Badge • ${currentEntry.totalPoints.toLocaleString('en-IN')} Loyalty Points • ${currentEntry.referralsCount} Referrals`
+    : `${db.applications.length} Active Subsidy Members • +500 Bonus Points per Friend Referral`;
+
+  const rowY = [340, 420, 500];
+  const topRowsSvg = topThree.length > 0
+    ? topThree
+        .map((entry, idx) => {
+          const y = rowY[idx] || 500;
+          const badgeBg = entry.rank === 1 ? '#FACC15' : entry.rank === 2 ? '#E2E8F0' : '#FDBA74';
+          return `
+            <rect x="64" y="${y}" width="1072" height="64" rx="14" fill="rgba(255,255,255,0.09)" stroke="rgba(255,255,255,0.18)" />
+            <rect x="82" y="${y + 14}" width="44" height="36" rx="10" fill="${badgeBg}" />
+            <text x="104" y="${y + 38}" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="800" fill="#071B3A" text-anchor="middle">#${entry.rank}</text>
+            <text x="146" y="${y + 38}" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#FFFFFF">${escapeXml(entry.displayName)}</text>
+            <text x="430" y="${y + 38}" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="600" fill="#93C5FD">${escapeXml(entry.tier)} Tier • ${escapeXml(entry.district)}</text>
+            <text x="1110" y="${y + 39}" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="800" fill="#38BDF8" text-anchor="end">${entry.totalPoints.toLocaleString('en-IN')} pts</text>
+          `;
+        })
+        .join('')
+    : `
+      <rect x="64" y="360" width="1072" height="120" rx="18" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.18)" />
+      <text x="600" y="415" font-family="system-ui, -apple-system, sans-serif" font-size="26" font-weight="800" fill="#FFFFFF" text-anchor="middle">Claim 50%–80% Monthly Subsidy on 108+ Sainex LED TVs</text>
+      <text x="600" y="452" font-family="system-ui, -apple-system, sans-serif" font-size="18" font-weight="500" fill="#BAE6FD" text-anchor="middle">Earn 250 Welcome Points + 500 Bonus Loyalty Points for every referral</text>
+    `;
+
+  const svg = `<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1200" height="630" viewBox="0 0 1200 630" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#071B3A" />
+      <stop offset="55%" stop-color="#0B2D66" />
+      <stop offset="100%" stop-color="#0757D5" />
+    </linearGradient>
+    <linearGradient id="pillGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FACC15" />
+      <stop offset="100%" stop-color="#F59E0B" />
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bgGrad)" />
+  <circle cx="1090" cy="90" r="220" fill="#00A6E8" opacity="0.14" />
+  <circle cx="110" cy="590" r="190" fill="#38BDF8" opacity="0.1" />
+
+  <rect x="64" y="48" width="385" height="40" rx="20" fill="url(#pillGrad)" />
+  <text x="256" y="74" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="800" fill="#071B3A" text-anchor="middle">SAINEX LED TV • OFFICIAL LEADERBOARD</text>
+
+  <text x="64" y="152" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="900" fill="#FFFFFF">${escapeXml(headline)}</text>
+  <text x="64" y="202" font-family="system-ui, -apple-system, sans-serif" font-size="25" font-weight="700" fill="#BAE6FD">${escapeXml(subheadline)}</text>
+
+  <text x="64" y="314" font-family="system-ui, -apple-system, sans-serif" font-size="16" font-weight="800" fill="#93C5FD" letter-spacing="2">LIVE TOP REFERRERS STANDINGS</text>
+  ${topRowsSvg}
+
+  <text x="64" y="596" font-family="system-ui, -apple-system, sans-serif" font-size="17" font-weight="600" fill="#94A3B8">Sainex LED TV Manufacturing Point • Pune, Maharashtra</text>
+  <text x="1136" y="596" font-family="system-ui, -apple-system, sans-serif" font-size="17" font-weight="700" fill="#FACC15" text-anchor="end">50%–80% Monthly Subsidy</text>
+</svg>`;
+
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  res.send(svg);
+});
+
+const REGIONAL_MAHARASHTRA_HUBS: Array<{ district: string; state: string; eta: string; localOffer: string; extraDiscountPct: number }> = [
+  { district: 'Pune', state: 'Maharashtra', eta: 'Same-Day Factory Gate Dispatch', localOffer: 'Factory-Direct ₹1,500 Extra Bonus + Free Wall Mount', extraDiscountPct: 5 },
+  { district: 'Mumbai', state: 'Maharashtra', eta: '24-Hour Metro Express Delivery', localOffer: 'Free Soundbar Wall Kit + Priority Installation', extraDiscountPct: 4 },
+  { district: 'Thane', state: 'Maharashtra', eta: '24-Hour Express Hub Dispatch', localOffer: 'Extra ₹1,200 Exchange Bonus + Zero-Fee Setup', extraDiscountPct: 4 },
+  { district: 'Nagpur', state: 'Maharashtra', eta: '24-48 Hour Vidarbha Hub Dispatch', localOffer: 'Free Voltage Stabilizer + Express Subsidy Desk', extraDiscountPct: 4 },
+  { district: 'Nashik', state: 'Maharashtra', eta: '24-Hour Regional Hub Dispatch', localOffer: 'Extra ₹1,000 Cashback on UPI + Free Installation', extraDiscountPct: 3 },
+  { district: 'Aurangabad', state: 'Maharashtra', eta: '24-48 Hour Regional Dispatch', localOffer: 'Free HDMI 2.1 Cable + Priority KYC Pickup', extraDiscountPct: 3 },
+];
+
+app.get('/api/loyalty/district-offers', (req, res) => {
+  const rawDistrict = String(req.query?.district || 'Pune').trim() || 'Pune';
+  const rawState = String(req.query?.state || '').trim();
+  const normalizedDistrict = rawDistrict.toLowerCase();
+
+  const haryanaMatch = HARYANA_HUBS.find(h => h.district.toLowerCase() === normalizedDistrict);
+  const maharashtraMatch = REGIONAL_MAHARASHTRA_HUBS.find(h => h.district.toLowerCase() === normalizedDistrict);
+
+  const resolvedState = haryanaMatch
+    ? 'Haryana'
+    : maharashtraMatch
+    ? maharashtraMatch.state
+    : rawState || 'Maharashtra';
+
+  const hubEta = haryanaMatch
+    ? haryanaMatch.eta
+    : maharashtraMatch
+    ? maharashtraMatch.eta
+    : '24-48 Hour Regional Express Dispatch';
+
+  const hubLocalPerk = haryanaMatch
+    ? haryanaMatch.localOffer
+    : maharashtraMatch
+    ? maharashtraMatch.localOffer
+    : `${rawDistrict} Priority Hub Bonus + Free Wall-Mount Installation`;
+
+  const extraPct = maharashtraMatch ? maharashtraMatch.extraDiscountPct : haryanaMatch ? 3 : 3;
+
+  // Match products carrying hub availability for Haryana or top high-subsidy TVs for Maharashtra / pan-India districts
+  const matchingProducts = db.products.filter(p => {
+    if (haryanaMatch) {
+      return !Array.isArray(p.availableDistricts) || p.availableDistricts.some((d: string) => d.toLowerCase() === normalizedDistrict);
+    }
+    return p.inStock !== false;
+  });
+
+  // Pick 4 standout discounted/high-subsidy TVs across diverse sizes (32", 43", 55", 65")
+  const preferredSizes = ['43 Inch', '55 Inch', '65 Inch', '32 Inch'];
+  const selectedOffers: any[] = [];
+  const usedIds = new Set<string>();
+
+  for (const sizeTarget of preferredSizes) {
+    const candidate = matchingProducts
+      .filter(p => p.size === sizeTarget && !usedIds.has(p.id))
+      .sort((a, b) => (b.subsidyPercent + b.discountPercent) - (a.subsidyPercent + a.discountPercent))[0];
+    if (candidate) {
+      usedIds.add(candidate.id);
+      selectedOffers.push(candidate);
+    }
+  }
+
+  for (const prod of matchingProducts) {
+    if (selectedOffers.length >= 4) break;
+    if (!usedIds.has(prod.id)) {
+      usedIds.add(prod.id);
+      selectedOffers.push(prod);
+    }
+  }
+
+  const offers = selectedOffers.map(prod => {
+    const hubMeta = haryanaMatch ? prod.districtHubOffers?.[haryanaMatch.district] : null;
+    const combinedDiscountPct = Math.min(55, (Number(prod.discountPercent) || 30) + extraPct);
+    const districtPrice = Math.max(4990, Math.round((Number(prod.originalPrice) * (100 - combinedDiscountPct)) / 1000) * 10 - 10);
+    const totalSubsidy = Math.round((districtPrice * (Number(prod.subsidyPercent) || 70)) / 100);
+    const months = Number(prod.defaultMonths) || 12;
+    const monthlySubsidy = Math.round(totalSubsidy / months);
+
+    return {
+      id: prod.id,
+      name: prod.name,
+      size: prod.size,
+      brandSeries: prod.brandSeries,
+      panelType: prod.panelType,
+      originalPrice: prod.originalPrice,
+      price: districtPrice,
+      discount: `${combinedDiscountPct}% OFF`,
+      discountPercent: combinedDiscountPct,
+      subsidyPercent: prod.subsidyPercent,
+      defaultMonths: months,
+      monthlySubsidy,
+      totalSubsidy,
+      exchangeBonus: prod.exchangeBonus,
+      cashback: prod.cashback,
+      localOffer: hubMeta?.localOffer || hubLocalPerk,
+      eta: hubMeta?.eta || hubEta,
+      stockCount: hubMeta?.stockCount ?? 8,
+      imageUrl: prod.imageUrl,
+    };
+  });
+
+  const availableDistricts = [
+    ...REGIONAL_MAHARASHTRA_HUBS.map(h => h.district),
+    ...HARYANA_HUBS.map(h => h.district),
+  ];
+
+  res.json({
+    district: haryanaMatch ? haryanaMatch.district : maharashtraMatch ? maharashtraMatch.district : rawDistrict,
+    state: resolvedState,
+    hubBadge: `${haryanaMatch ? haryanaMatch.district : maharashtraMatch ? maharashtraMatch.district : rawDistrict} Verified Delivery Hub`,
+    deliveryEta: hubEta,
+    hubLocalPerk,
+    extraDiscountPercent: extraPct,
+    availableDistricts,
+    offers,
+  });
+});
+
 app.get('/api/loyalty/:query', (req, res) => {
   const query = String(req.params.query || '').trim().toLowerCase();
   const found = db.applications.find(a => a.id.toLowerCase() === query || a.mobile.toLowerCase() === query || a.email.toLowerCase() === query);
@@ -820,7 +1325,7 @@ app.get('/api/loyalty/:query', (req, res) => {
   res.json(buildLoyaltyProfile(found));
 });
 
-app.post('/api/loyalty/:id/referral', (req, res) => {
+app.post('/api/loyalty/:id/referral', async (req, res) => {
   const idParam = String(req.params.id || '').trim().toLowerCase();
   const found = db.applications.find(a => a.id.toLowerCase() === idParam || a.mobile.toLowerCase() === idParam || a.email.toLowerCase() === idParam);
   if (!found) {
@@ -830,11 +1335,12 @@ app.post('/api/loyalty/:id/referral', (req, res) => {
   if (!found.referralCode || regenerate) {
     const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
     found.referralCode = `SNX-REF-${suffix}`;
+    await upsertSupabaseApplication(found);
   }
   res.json(buildLoyaltyProfile(found));
 });
 
-app.post('/api/loyalty/:id/redeem', (req, res) => {
+app.post('/api/loyalty/:id/redeem', async (req, res) => {
   const idParam = String(req.params.id || '').trim().toLowerCase();
   const found = db.applications.find(a => a.id.toLowerCase() === idParam);
   if (!found) {
@@ -864,6 +1370,8 @@ app.post('/api/loyalty/:id/redeem', (req, res) => {
     redeemedAt: new Date().toISOString()
   });
 
+  await upsertSupabaseApplication(found);
+
   res.json({
     success: true,
     message: `Redeemed ${coupon.discount} (${coupon.code}) successfully!`,
@@ -872,7 +1380,7 @@ app.post('/api/loyalty/:id/redeem', (req, res) => {
 });
 
 // Public application submission -> immediately notifies Admin via SSE
-app.post('/api/applications', (req, res) => {
+app.post('/api/applications', async (req, res) => {
   const body = req.body || {};
   const fullName = String(body.fullName || '').trim();
   const mobile = String(body.mobile || '').trim();
@@ -894,13 +1402,10 @@ app.post('/api/applications', (req, res) => {
 
   const randomId = 'APP2025' + Math.floor(100000 + Math.random() * 900000);
   const referralCodeInput = String(body.referralCode || '').trim().toUpperCase();
-  const documents = Array.isArray(body.documents)
-    ? body.documents.slice(0, 5).map((d: any) => ({
-        name: String(d?.name || 'Document').slice(0, 120),
-        type: String(d?.type || 'Supporting Document').slice(0, 60),
-        size: String(d?.size || 'Unknown').slice(0, 30)
-      }))
-    : [];
+  const rawDocs = Array.isArray(body.documents) ? body.documents.slice(0, 5) : [];
+  const documents = await Promise.all(
+    rawDocs.map((d: any) => uploadDocumentToSupabaseStorage(randomId, d))
+  );
 
   let referrerApp: any = null;
   if (referralCodeInput) {
@@ -955,10 +1460,12 @@ app.post('/api/applications', (req, res) => {
       date: newApp.date,
       bonusPoints: 500
     });
+    await upsertSupabaseApplication(referrerApp);
     broadcastAdminEvent('application_updated', referrerApp);
   }
 
   db.applications.unshift(newApp);
+  await upsertSupabaseApplication(newApp);
 
   // Automatic Owner Email Notification Service Alert
   sendOwnerEmailAlert(newApp).catch(err => {
@@ -969,7 +1476,7 @@ app.post('/api/applications', (req, res) => {
   res.status(201).json(newApp);
 });
 
-app.post('/api/applications/:id/documents', (req, res) => {
+app.post('/api/applications/:id/documents', async (req, res) => {
   const idParam = String(req.params.id || '').trim().toLowerCase();
   const appItem = db.applications.find(a => a.id.toLowerCase() === idParam);
   if (!appItem) {
@@ -979,18 +1486,17 @@ app.post('/api/applications/:id/documents', (req, res) => {
   if (docs.length === 0) {
     return res.status(400).json({ error: 'No documents provided.' });
   }
-  const cleanDocs = docs.slice(0, 5).map((d: any) => ({
-    name: String(d?.name || 'Document').slice(0, 120),
-    type: String(d?.type || 'Uploaded Document').slice(0, 60),
-    size: String(d?.size || 'Unknown').slice(0, 30)
-  }));
+  const cleanDocs = await Promise.all(
+    docs.slice(0, 5).map((d: any) => uploadDocumentToSupabaseStorage(appItem.id, d))
+  );
 
   appItem.documents = [...(appItem.documents || []), ...cleanDocs];
+  await upsertSupabaseApplication(appItem);
   broadcastAdminEvent('application_updated', appItem);
   res.json({ success: true, id: appItem.id, documents: appItem.documents });
 });
 
-app.post('/api/contact', (req, res) => {
+app.post('/api/contact', async (req, res) => {
   const name = String(req.body?.name || '').trim();
   const email = String(req.body?.email || '').trim();
   const mobile = String(req.body?.mobile || '').trim();
@@ -1008,6 +1514,7 @@ app.post('/api/contact', (req, res) => {
     status: 'Unread'
   };
   db.messages.unshift(newMessage);
+  await upsertSupabaseMessage(newMessage);
   broadcastAdminEvent('new_message', newMessage);
   res.status(201).json({ success: true, message: 'Message sent successfully' });
 });
@@ -1022,15 +1529,28 @@ const aiClient = new GoogleGenAI({
   },
 });
 
+function buildCatalogAssistantFallback(userMessage: string, currentRoute: string): string {
+  const q = userMessage.toLowerCase();
+  const minPrice = db.products.length ? Math.min(...db.products.map(p => Number(p.price) || 8490)) : 8490;
+  const maxExchange = db.products.length ? Math.max(...db.products.map(p => Number(p.exchangeBonus) || 15000)) : 15000;
+
+  if (q.includes('subsidy') || q.includes('50%') || q.includes('80%') || q.includes('month') || q.includes('mahine')) {
+    return `Sainex LED TV Manufacturing Point (Pune, Maharashtra) par aapko 50% se 80% tak direct monthly subsidy milti hai, jise aap 8 se 12 mahine (8, 9, 10, 11 ya 12 months) ke plan me le sakte hain.\n\n• Example: Agar 43" LED TV ₹22,990 ka hai aur aap 80% subsidy (12 months) chunte hain, toh total subsidy ₹18,392 (~₹1,533/month) banti hai.\n• Exact hisaab dekhne ke liye "Subsidy Calculator" page par jayein ya seedha "Apply Now" par click karein.`;
+  }
+  if (q.includes('track') || q.includes('document') || q.includes('upload') || q.includes('invoice')) {
+    return `Documents upload aur application track karna bahut aasaan hai:\n\n1. Apply karte waqt aap Purchase Invoice, Address Proof aur ID/Exchange Proof (PDF/JPG/PNG, max 5MB) attach kar sakte hain — ya baad me "Documents Required" page par Application ID daal kar upload karein.\n2. Status check karne ke liye "Track" tab me apna Application ID enter karein.\n3. Loyalty Points aur Refer-a-Friend link ke liye "User Dashboard" kholein.`;
+  }
+  if (q.includes('43') || q.includes('55') || q.includes('exchange') || q.includes('tv') || q.includes('price') || q.includes('offer')) {
+    const sample43 = db.products.find(p => p.size === '43 Inch');
+    const sample55 = db.products.find(p => p.size === '55 Inch');
+    return `Hamare catalog me ${db.products.length} LED, QLED, Mini-LED aur OLED TVs (24" se 85", ₹${minPrice.toLocaleString()} se shuru) aur ${db.offers.length}+ verified deals available hain:\n\n• 43" Popular Model: ${sample43?.name || 'Apex 43" 4K TV'} — ₹${(sample43?.price || 22990).toLocaleString()} (${sample43?.subsidyPercent || 70}% subsidy + ₹${(sample43?.exchangeBonus || 5000).toLocaleString()} exchange bonus)\n• 55" Popular Model: ${sample55?.name || 'GrandCinema 55" TV'} — ₹${(sample55?.price || 35990).toLocaleString()} (${sample55?.subsidyPercent || 75}% subsidy + ₹${(sample55?.exchangeBonus || 8000).toLocaleString()} exchange bonus)\n• Max Exchange Bonus: Up to ₹${maxExchange.toLocaleString()}! Poori list dekhne ke liye "All 108 TVs" tab par click karein.`;
+  }
+  return `Namaste! ${siteConfig.brandName} (${siteConfig.brandSub}) ke portal par aapka swagat hai (current page: ${currentRoute}).\n\n• Subsidy & Offers: 50%–80% monthly subsidy (8–12 months), ₹15,000 tak exchange bonus aur instant cashback.\n• All ${db.products.length} TVs: 24" se 85" tak har size me LED/QLED/OLED TVs aur Haryana/Maharashtra delivery options.\n• Subsidy Calculator & Apply Now: 30 seconds me monthly payout calculate karke online apply karein.\n• User Dashboard & Leaderboard: Loyalty badges (Bronze/Silver/Gold/Platinum) aur Refer-a-Friend (+500 pts) payein!`;
+}
+
 app.post('/api/assistant/chat', async (req, res) => {
   const groqKey = process.env.GROQ_API_KEY?.trim();
   const geminiKey = process.env.GEMINI_API_KEY?.trim();
-
-  if (!groqKey && !geminiKey) {
-    return res.status(503).json({
-      error: 'AI Assistant ko activate karne ke liye Settings > Secrets me GROQ_API_KEY add karein.'
-    });
-  }
 
   const userMessage = String(req.body?.message || '').trim();
   if (!userMessage) {
@@ -1039,6 +1559,13 @@ app.post('/api/assistant/chat', async (req, res) => {
 
   const currentRoute = String(req.body?.currentRoute || 'home');
   const rawHistory = Array.isArray(req.body?.history) ? req.body.history.slice(-10) : [];
+
+  if (!groqKey && !geminiKey) {
+    return res.json({
+      reply: buildCatalogAssistantFallback(userMessage, currentRoute),
+      provider: 'catalog-guide'
+    });
+  }
 
   const sizesSummary = SIZE_SPECS.map(s => {
     const sample = db.products.filter(p => p.size === s.size);
@@ -1095,22 +1622,29 @@ Important Rules:
       });
 
       const groqData: any = await groqRes.json();
-      if (!groqRes.ok) {
-        const errMsg = groqData?.error?.message || 'Groq API request failed.';
-        return res.status(groqRes.status).json({ error: errMsg });
+      if (groqRes.ok) {
+        const reply = String(groqData?.choices?.[0]?.message?.content || '').trim();
+        if (reply) {
+          return res.json({ reply, provider: 'groq' });
+        }
       }
-
-      const reply = String(groqData?.choices?.[0]?.message?.content || '').trim();
-      if (!reply) {
-        return res.status(502).json({ error: 'Received an empty response from Groq.' });
+      if (!geminiKey) {
+        return res.json({
+          reply: buildCatalogAssistantFallback(userMessage, currentRoute),
+          provider: 'catalog-guide'
+        });
       }
-      return res.json({ reply, provider: 'groq' });
-    } catch (err: any) {
-      return res.status(500).json({ error: err?.message || 'Network error calling Groq API.' });
+    } catch {
+      if (!geminiKey) {
+        return res.json({
+          reply: buildCatalogAssistantFallback(userMessage, currentRoute),
+          provider: 'catalog-guide'
+        });
+      }
     }
   }
 
-  // 2. Secondary Fallback: Gemini API (when only GEMINI_API_KEY is configured)
+  // 2. Secondary Fallback: Gemini API (when GEMINI_API_KEY is configured)
   const contents = [
     ...rawHistory
       .filter((h: any) => h && typeof h.text === 'string' && h.text.trim())
@@ -1136,13 +1670,17 @@ Important Rules:
 
     const reply = (response.text || '').trim();
     if (!reply) {
-      return res.status(502).json({ error: 'Received an empty response from the AI model.' });
+      return res.json({
+        reply: buildCatalogAssistantFallback(userMessage, currentRoute),
+        provider: 'catalog-guide'
+      });
     }
     res.json({ reply, provider: 'gemini' });
-  } catch (err: any) {
-    const status = typeof err?.status === 'number' ? err.status : 500;
-    const msg = err?.message || 'Failed to generate AI Assistant reply.';
-    res.status(status >= 400 && status < 600 ? status : 500).json({ error: msg });
+  } catch {
+    res.json({
+      reply: buildCatalogAssistantFallback(userMessage, currentRoute),
+      provider: 'catalog-guide'
+    });
   }
 });
 
@@ -1159,7 +1697,7 @@ app.get('/api/admin/auth-status', (_req, res) => {
   });
 });
 
-app.post('/api/admin/claim', (req, res) => {
+app.post('/api/admin/claim', async (req, res) => {
   const envPasscode = process.env.ADMIN_PASSCODE?.trim();
   if (envPasscode || adminCredentials.hash) {
     return res.status(403).json({ error: 'Admin access is already configured. Please sign in.' });
@@ -1177,6 +1715,8 @@ app.post('/api/admin/claim', (req, res) => {
   adminCredentials.email = email;
   adminCredentials.salt = salt;
   adminCredentials.hash = hash;
+
+  await saveSupabaseSetting('admin_credentials', adminCredentials);
 
   const token = createSessionToken(email);
   res.status(201).json({ token, admin: { email, role: 'admin' } });
@@ -1213,7 +1753,7 @@ app.post('/api/admin/login', (req, res) => {
   return res.json({ token, admin: { email: adminCredentials.email, role: 'admin' } });
 });
 
-app.post('/api/admin/change-password', requireAdmin, (req, res) => {
+app.post('/api/admin/change-password', requireAdmin, async (req, res) => {
   if (process.env.ADMIN_PASSCODE?.trim()) {
     return res.status(400).json({ error: 'Passcode is managed via server environment secret ADMIN_PASSCODE.' });
   }
@@ -1224,6 +1764,7 @@ app.post('/api/admin/change-password', requireAdmin, (req, res) => {
   const { salt, hash } = hashPassword(newPassword);
   adminCredentials.salt = salt;
   adminCredentials.hash = hash;
+  await saveSupabaseSetting('admin_credentials', adminCredentials);
   res.json({ success: true });
 });
 
@@ -1294,7 +1835,7 @@ app.get('/api/admin/email-settings', requireAdmin, (_req, res) => {
   });
 });
 
-app.put('/api/admin/email-settings', requireAdmin, (req, res) => {
+app.put('/api/admin/email-settings', requireAdmin, async (req, res) => {
   const incoming = req.body || {};
   emailConfig = {
     ...emailConfig,
@@ -1312,6 +1853,7 @@ app.put('/api/admin/email-settings', requireAdmin, (req, res) => {
     smtpPassword: typeof incoming.smtpPassword === 'string' ? incoming.smtpPassword.trim() : emailConfig.smtpPassword,
     smtpSecure: typeof incoming.smtpSecure === 'boolean' ? incoming.smtpSecure : emailConfig.smtpSecure
   };
+  await saveSupabaseSetting('email_config', emailConfig);
   res.json({ success: true, config: emailConfig });
 });
 
@@ -1354,6 +1896,26 @@ app.get('/api/admin/applications', requireAdmin, (_req, res) => {
   res.json(db.applications);
 });
 
+app.get('/api/admin/applications/:id/document-url', requireAdmin, async (req, res) => {
+  const storagePath = String(req.query?.path || '').trim();
+  const signedUrl = await createSignedDocumentUrl(req.params.id, storagePath);
+  if (!signedUrl) {
+    return res.status(404).json({ error: 'Document file is not available.' });
+  }
+  res.json({ url: signedUrl, isLocalRaw: signedUrl.startsWith('/api/admin/') });
+});
+
+app.get('/api/admin/applications/:id/document-raw', requireAdmin, (req, res) => {
+  const storagePath = String(req.query?.path || '').trim();
+  const docFile = getInMemoryDocument(req.params.id, storagePath);
+  if (!docFile) {
+    return res.status(404).json({ error: 'Document not found in temporary store.' });
+  }
+  res.setHeader('Content-Type', docFile.mimeType);
+  res.setHeader('Content-Disposition', `inline; filename="${docFile.filename}"`);
+  res.send(docFile.buffer);
+});
+
 app.put('/api/admin/applications/:id/status', requireAdmin, async (req, res) => {
   const { status, adminRemarks, subsidyPercent, subsidyMonths } = req.body || {};
   const appItem = db.applications.find(a => a.id === req.params.id);
@@ -1388,18 +1950,20 @@ app.put('/api/admin/applications/:id/status', requireAdmin, async (req, res) => 
     }
   }
 
+  await upsertSupabaseApplication(appItem);
   broadcastAdminEvent('application_updated', appItem);
   res.json({ ...appItem, latestEmailNotification: emailNotificationSent });
 });
 
-app.delete('/api/admin/applications/:id', requireAdmin, (req, res) => {
+app.delete('/api/admin/applications/:id', requireAdmin, async (req, res) => {
   const idx = db.applications.findIndex(a => a.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Application not found' });
   db.applications.splice(idx, 1);
+  await deleteSupabaseApplication(req.params.id);
   res.json({ success: true });
 });
 
-app.put('/api/admin/site-config', requireAdmin, (req, res) => {
+app.put('/api/admin/site-config', requireAdmin, async (req, res) => {
   const incoming = req.body || {};
   siteConfig = {
     ...siteConfig,
@@ -1429,11 +1993,12 @@ app.put('/api/admin/site-config', requireAdmin, (req, res) => {
     navLabels: incoming.navLabels ? { ...siteConfig.navLabels, ...incoming.navLabels } : siteConfig.navLabels,
     navVisibility: incoming.navVisibility ? { ...siteConfig.navVisibility, ...incoming.navVisibility } : siteConfig.navVisibility,
   };
+  await saveSupabaseSetting('site_config', siteConfig);
   res.json(siteConfig);
 });
 
 // Admin Offers CRUD
-app.post('/api/admin/offers', requireAdmin, (req, res) => {
+app.post('/api/admin/offers', requireAdmin, async (req, res) => {
   const b = req.body || {};
   const subsidyPercent = Math.min(80, Math.max(50, Number(b.subsidyPercent) || 70));
   const subsidyMonths = Math.min(12, Math.max(8, Number(b.subsidyMonths) || 12));
@@ -1462,18 +2027,20 @@ app.post('/api/admin/offers', requireAdmin, (req, res) => {
     validUntil: String(b.validUntil || '2026-12-31')
   };
   db.offers.unshift(newOffer);
+  await upsertSupabaseOffer(newOffer);
   res.status(201).json(newOffer);
 });
 
-app.delete('/api/admin/offers/:id', requireAdmin, (req, res) => {
+app.delete('/api/admin/offers/:id', requireAdmin, async (req, res) => {
   const idx = db.offers.findIndex(o => o.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Offer not found' });
   db.offers.splice(idx, 1);
+  await deleteSupabaseOffer(req.params.id);
   res.json({ success: true });
 });
 
 // Admin Products CRUD
-app.post('/api/admin/products', requireAdmin, (req, res) => {
+app.post('/api/admin/products', requireAdmin, async (req, res) => {
   const b = req.body || {};
   const price = Number(b.price) || 23990;
   const subsidyPercent = Math.min(80, Math.max(50, Number(b.subsidyPercent) || 70));
@@ -1512,10 +2079,11 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
     )
   };
   db.products.unshift(newProduct);
+  await upsertSupabaseProduct(newProduct);
   res.status(201).json(newProduct);
 });
 
-app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
+app.put('/api/admin/products/:id', requireAdmin, async (req, res) => {
   const idx = db.products.findIndex(p => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Product not found' });
   const incoming = req.body || {};
@@ -1538,13 +2106,15 @@ app.put('/api/admin/products/:id', requireAdmin, (req, res) => {
     imageUrl: sanitizeUrl(incoming.imageUrl, current.imageUrl),
     id: req.params.id
   };
+  await upsertSupabaseProduct(db.products[idx]);
   res.json(db.products[idx]);
 });
 
-app.delete('/api/admin/products/:id', requireAdmin, (req, res) => {
+app.delete('/api/admin/products/:id', requireAdmin, async (req, res) => {
   const idx = db.products.findIndex(p => p.id === req.params.id);
   if (idx === -1) return res.status(404).json({ error: 'Product not found' });
   db.products.splice(idx, 1);
+  await deleteSupabaseProduct(req.params.id);
   res.json({ success: true });
 });
 
@@ -1553,10 +2123,11 @@ app.get('/api/admin/messages', requireAdmin, (_req, res) => {
   res.json(db.messages);
 });
 
-app.put('/api/admin/messages/:id', requireAdmin, (req, res) => {
+app.put('/api/admin/messages/:id', requireAdmin, async (req, res) => {
   const msg = db.messages.find(m => m.id === req.params.id);
   if (!msg) return res.status(404).json({ error: 'Message not found' });
   msg.status = req.body?.status === 'Resolved' ? 'Resolved' : 'Read';
+  await upsertSupabaseMessage(msg);
   res.json(msg);
 });
 
@@ -1574,8 +2145,34 @@ async function startServer() {
   } else {
     const distPath = path.join(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+    app.get('*', (req, res) => {
+      const indexFile = path.join(distPath, 'index.html');
+      const refCode = String(req.query?.ref || '').trim();
+      if (!refCode) {
+        return res.sendFile(indexFile);
+      }
+      try {
+        let html = fs.readFileSync(indexFile, 'utf8');
+        const allRanked = getRankedLeaderboard(Math.max(10, db.applications.length));
+        const currentEntry = allRanked.find(e => e.referralCode.toLowerCase() === refCode.toLowerCase());
+        const ogTitle = currentEntry
+          ? `Rank #${currentEntry.rank} (${currentEntry.tier} Badge) — ${currentEntry.displayName} | Sainex Leaderboard`
+          : 'Sainex LED TV Referral Leaderboard — Claim 50%–80% Monthly Subsidy';
+        const ogDesc = currentEntry
+          ? `${currentEntry.displayName} holds Rank #${currentEntry.rank} with ${currentEntry.totalPoints.toLocaleString('en-IN')} Loyalty Points & ${currentEntry.referralsCount} referrals. Join via this link for +250 Welcome Points!`
+          : 'Join Sainex LED TV Manufacturing Point Referral Leaderboard and earn +500 Bonus Loyalty Points per friend on 50%–80% monthly subsidy LED TVs.';
+        const ogImage = `/api/loyalty/og-card.svg?ref=${encodeURIComponent(refCode)}`;
+        html = html
+          .replace(/<meta property="og:title" content="[^"]*" \/>/, `<meta property="og:title" content="${escapeXml(ogTitle)}" />`)
+          .replace(/<meta property="og:description" content="[^"]*" \/>/, `<meta property="og:description" content="${escapeXml(ogDesc)}" />`)
+          .replace(/<meta property="og:image" content="[^"]*" \/>/, `<meta property="og:image" content="${escapeXml(ogImage)}" />`)
+          .replace(/<meta name="twitter:title" content="[^"]*" \/>/, `<meta name="twitter:title" content="${escapeXml(ogTitle)}" />`)
+          .replace(/<meta name="twitter:description" content="[^"]*" \/>/, `<meta name="twitter:description" content="${escapeXml(ogDesc)}" />`)
+          .replace(/<meta name="twitter:image" content="[^"]*" \/>/, `<meta name="twitter:image" content="${escapeXml(ogImage)}" />`);
+        return res.send(html);
+      } catch {
+        return res.sendFile(indexFile);
+      }
     });
   }
 

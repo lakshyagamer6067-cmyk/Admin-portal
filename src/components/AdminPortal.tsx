@@ -289,6 +289,7 @@ function AuthenticatedAdminDashboard({
   const [subsidyPercentDraft, setSubsidyPercentDraft] = useState(70);
   const [subsidyMonthsDraft, setSubsidyMonthsDraft] = useState(12);
   const [toastMsg, setToastMsg] = useState('');
+  const [syncing, setSyncing] = useState(false);
 
   // Add Offer Form State
   const [newOffer, setNewOffer] = useState({
@@ -358,7 +359,8 @@ function AuthenticatedAdminDashboard({
     }
   };
 
-  const fetchOverview = async () => {
+  const fetchOverview = async (notify = false) => {
+    if (notify) setSyncing(true);
     try {
       const res = await fetch('/api/admin/overview', {
         headers: { Authorization: `Bearer ${token}` }
@@ -376,8 +378,11 @@ function AuthenticatedAdminDashboard({
       setSiteConfig(data.siteConfig || null);
       if (data.emailConfig) setEmailConfig(data.emailConfig);
       if (Array.isArray(data.emailLogs)) setEmailLogs(data.emailLogs);
+      if (notify) showToast('Synced live data from server!');
     } catch {
-      // Ignore transient errors
+      if (notify) showToast('Sync failed. Please check connection.');
+    } finally {
+      if (notify) setSyncing(false);
     }
   };
 
@@ -629,15 +634,21 @@ function AuthenticatedAdminDashboard({
   };
 
   const handleDeleteOffer = async (id: string) => {
-    const res = await fetch(`/api/admin/offers/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    if (res.ok) {
-      const nextOffers = offers.filter(o => o.id !== id);
-      setOffers(nextOffers);
-      onCatalogUpdated(nextOffers, products);
-      showToast('Offer deleted.');
+    try {
+      const res = await fetch(`/api/admin/offers/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const nextOffers = offers.filter(o => o.id !== id);
+        setOffers(nextOffers);
+        onCatalogUpdated(nextOffers, products);
+        showToast('Offer deleted.');
+      } else {
+        showToast('Could not delete offer.');
+      }
+    } catch {
+      showToast('Error deleting offer.');
     }
   };
 
@@ -659,6 +670,8 @@ function AuthenticatedAdminDashboard({
         onCatalogUpdated(offers, nextProducts);
         setNewProduct({ ...newProduct, name: '' });
         showToast('New LED TV model added to catalog!');
+      } else {
+        showToast('Failed to add product.');
       }
     } catch {
       showToast('Error adding product.');
@@ -666,67 +679,90 @@ function AuthenticatedAdminDashboard({
   };
 
   const handleQuickUpdateProductSubsidy = async (prodId: string, subsidyPercent: number, defaultMonths: number) => {
-    const res = await fetch(`/api/admin/products/${prodId}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ subsidyPercent, defaultMonths })
-    });
-    if (res.ok) {
-      const updated = await res.json();
-      const nextProducts = products.map(p => (p.id === prodId ? updated : p));
-      setProducts(nextProducts);
-      onCatalogUpdated(offers, nextProducts);
-      showToast(`Updated ${updated.size} subsidy to ${updated.subsidyPercent}% (${updated.defaultMonths} mo)`);
+    try {
+      const res = await fetch(`/api/admin/products/${prodId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ subsidyPercent, defaultMonths })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        const nextProducts = products.map(p => (p.id === prodId ? updated : p));
+        setProducts(nextProducts);
+        onCatalogUpdated(offers, nextProducts);
+        showToast(`Updated ${updated.size} subsidy to ${updated.subsidyPercent}% (${updated.defaultMonths} mo)`);
+      } else {
+        showToast('Could not update product subsidy.');
+      }
+    } catch {
+      showToast('Error updating product subsidy.');
     }
   };
 
   const handleDeleteProduct = async (id: string) => {
-    const res = await fetch(`/api/admin/products/${id}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    if (res.ok) {
-      const nextProducts = products.filter(p => p.id !== id);
-      setProducts(nextProducts);
-      onCatalogUpdated(offers, nextProducts);
-      showToast('Product removed.');
+    try {
+      const res = await fetch(`/api/admin/products/${id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const nextProducts = products.filter(p => p.id !== id);
+        setProducts(nextProducts);
+        onCatalogUpdated(offers, nextProducts);
+        showToast('Product removed.');
+      } else {
+        showToast('Could not remove product.');
+      }
+    } catch {
+      showToast('Error removing product.');
     }
   };
 
   const handleMarkMessage = async (id: string, status: string) => {
-    const res = await fetch(`/api/admin/messages/${id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ status })
-    });
-    if (res.ok) {
-      const updated = await res.json();
-      setMessages(prev => prev.map(m => (m.id === id ? updated : m)));
+    try {
+      const res = await fetch(`/api/admin/messages/${id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ status })
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setMessages(prev => prev.map(m => (m.id === id ? updated : m)));
+        showToast(`Message marked as ${updated.status}.`);
+      } else {
+        showToast('Failed to update message status.');
+      }
+    } catch {
+      showToast('Error updating message status.');
     }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await fetch('/api/admin/change-password', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({ newPassword: newAdminPassword })
-    });
-    const data = await res.json();
-    if (res.ok) {
-      setNewAdminPassword('');
-      showToast('Admin password updated successfully.');
-    } else {
-      showToast(data.error || 'Could not update password.');
+    try {
+      const res = await fetch('/api/admin/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ newPassword: newAdminPassword })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setNewAdminPassword('');
+        showToast('Admin password updated successfully.');
+      } else {
+        showToast(data.error || 'Could not update password.');
+      }
+    } catch {
+      showToast('Network error updating password.');
     }
   };
 
@@ -750,6 +786,7 @@ function AuthenticatedAdminDashboard({
     link.download = `applications-subsidy-export-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
+    showToast(`Exported CSV (${applications.length} application${applications.length === 1 ? '' : 's'}).`);
   };
 
   const filteredApplications = applications.filter(appItem => {
@@ -914,10 +951,11 @@ function AuthenticatedAdminDashboard({
           </div>
           <div className="flex items-center space-x-3">
             <button
-              onClick={fetchOverview}
-              className="bg-slate-900 border border-slate-700 hover:bg-slate-800 px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2">
-              <RefreshCw className="w-4 h-4 text-cyan-400" />
-              <span>Sync Now</span>
+              onClick={() => fetchOverview(true)}
+              disabled={syncing}
+              className="bg-slate-900 border border-slate-700 hover:bg-slate-800 disabled:opacity-60 px-4 py-2 rounded-xl text-xs font-bold flex items-center space-x-2">
+              <RefreshCw className={`w-4 h-4 text-cyan-400 ${syncing ? 'animate-spin' : ''}`} />
+              <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
             </button>
             <button
               onClick={exportApplicationsCsv}
@@ -1686,9 +1724,13 @@ function AuthenticatedAdminDashboard({
                       <p className="text-sm text-slate-300 pt-1">{msg.message}</p>
                     </div>
                     <button
-                      onClick={() => handleMarkMessage(msg.id, 'Resolved')}
-                      className="bg-emerald-600 hover:bg-emerald-500 px-4 py-2 rounded-xl text-xs font-bold shrink-0">
-                      Mark Resolved
+                      onClick={() => handleMarkMessage(msg.id, msg.status === 'Resolved' ? 'Read' : 'Resolved')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold shrink-0 transition ${
+                        msg.status === 'Resolved'
+                          ? 'bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40'
+                          : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                      }`}>
+                      {msg.status === 'Resolved' ? 'Resolved ✓ (Reopen)' : 'Mark Resolved'}
                     </button>
                   </div>
                 ))}
@@ -2118,12 +2160,61 @@ function AuthenticatedAdminDashboard({
                 {selectedApp.documents && selectedApp.documents.length > 0 ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {selectedApp.documents.map((doc: any, i: number) => (
-                      <div key={i} className="flex items-center justify-between bg-slate-900 p-3 rounded-xl border border-slate-800 text-xs">
-                        <div className="flex items-center space-x-2">
-                          <Check className="w-4 h-4 text-emerald-400" />
-                          <span className="font-bold text-white">{doc.name}</span>
+                      <div key={i} className="flex items-center justify-between gap-2 bg-slate-900 p-3 rounded-xl border border-slate-800 text-xs">
+                        <div className="flex items-center space-x-2 min-w-0">
+                          <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                          <div className="min-w-0">
+                            <span className="font-bold text-white block truncate">{doc.name}</span>
+                            <span className="text-slate-400 text-[11px]">{doc.type} ({doc.size})</span>
+                          </div>
                         </div>
-                        <span className="text-slate-400">{doc.type} ({doc.size})</span>
+                        {doc.storagePath && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const res = await fetch(
+                                  `/api/admin/applications/${encodeURIComponent(selectedApp.id)}/document-url?path=${encodeURIComponent(doc.storagePath)}`,
+                                  { headers: { Authorization: `Bearer ${token}` } }
+                                );
+                                const data = await res.json();
+                                if (!res.ok || !data.url) {
+                                  showToast(data.error || 'Could not open document.');
+                                  return;
+                                }
+                                if (data.isLocalRaw) {
+                                  const rawRes = await fetch(data.url, {
+                                    headers: { Authorization: `Bearer ${token}` }
+                                  });
+                                  if (!rawRes.ok) {
+                                    showToast('Could not load document file.');
+                                    return;
+                                  }
+                                  const blob = await rawRes.blob();
+                                  const blobUrl = URL.createObjectURL(blob);
+                                  const anchor = document.createElement('a');
+                                  anchor.href = blobUrl;
+                                  anchor.download = doc.name || 'document';
+                                  anchor.target = '_blank';
+                                  anchor.rel = 'noopener noreferrer';
+                                  anchor.click();
+                                  setTimeout(() => URL.revokeObjectURL(blobUrl), 60000);
+                                  return;
+                                }
+                                const anchor = document.createElement('a');
+                                anchor.href = data.url;
+                                anchor.target = '_blank';
+                                anchor.rel = 'noopener noreferrer';
+                                anchor.click();
+                              } catch {
+                                showToast('Failed to fetch document link.');
+                              }
+                            }}
+                            className="shrink-0 inline-flex items-center space-x-1 bg-[#0757D5] hover:bg-blue-600 text-white font-bold px-2.5 py-1.5 rounded-lg transition">
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

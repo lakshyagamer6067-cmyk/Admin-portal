@@ -4,10 +4,11 @@ import {
   CheckCircle2, Clock, ChevronRight, Menu, X, ArrowRight, Upload,
   Check, RefreshCw, HelpCircle, Sparkles, FileText, Percent, Calendar,
   Repeat, Gift, ChevronLeft, Calculator, Lock, Star, Quote, ThumbsUp, Award, Download, MessageCircle, Share2,
-  Users, Copy, Link2
+  Users, Copy, Link2, LogIn, LogOut, UserPlus
 } from 'lucide-react';
 import AdminPortal from './components/AdminPortal';
 import AiAssistantWidget from './components/AiAssistantWidget';
+import ReferralLeaderboard from './components/ReferralLeaderboard';
 
 const ALL_TV_SIZES = [
   'All',
@@ -131,6 +132,31 @@ function isAdminLocation(): boolean {
   return path === '/admin' || path === '/admin/' || hash === '#/admin';
 }
 
+async function copyTextSafe(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fall back to execCommand below
+  }
+  try {
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(textarea);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isAdminLocation);
   const [currentRoute, setCurrentRoute] = useState<PublicRoute>(() => {
@@ -146,6 +172,10 @@ export default function App() {
   });
 
   const [applyPrefill, setApplyPrefill] = useState<ApplyNavigationOptions>({});
+  const [customerSession, setCustomerSession] = useState<{
+    token: string;
+    user: { id: string; email: string; fullName?: string };
+  } | null>(null);
 
   const [siteConfig, setSiteConfig] = useState<any>(DEFAULT_SITE_CONFIG);
   const [offers, setOffers] = useState<any[]>([]);
@@ -319,6 +349,7 @@ export default function App() {
             offers={offers}
             prefill={applyPrefill}
             initialReferralCode={incomingReferralCode}
+            customerUser={customerSession?.user}
             onApplicationCreated={(createdApp) => {
               if (createdApp?.id) {
                 setActiveApplicantId(createdApp.id);
@@ -334,6 +365,8 @@ export default function App() {
         {currentRoute === 'documents' && <DocumentsPage navigateTo={navigateTo} />}
         {currentRoute === 'track' && (
           <TrackPage
+            initialTrackId={activeApplicantId}
+            navigateTo={navigateTo}
             onOpenDashboard={(appId) => {
               setActiveApplicantId(appId);
               navigateTo('dashboard');
@@ -345,6 +378,12 @@ export default function App() {
             initialQuery={activeApplicantId}
             navigateTo={navigateTo}
             onProfileLoaded={(id) => setActiveApplicantId(id)}
+            customerSession={customerSession}
+            onCustomerAuthSuccess={(session) => setCustomerSession(session)}
+            onCustomerLogout={() => {
+              setCustomerSession(null);
+              setActiveApplicantId('');
+            }}
           />
         )}
         {currentRoute === 'contact' && <ContactPage siteConfig={siteConfig} onOpenLiveChat={() => setAiChatOpenTrigger(prev => prev + 1)} />}
@@ -401,7 +440,11 @@ export default function App() {
                 <li><button onClick={() => navigateTo('privacy')} className="hover:text-white transition">Privacy Policy</button></li>
                 <li><button onClick={() => navigateTo('terms')} className="hover:text-white transition">Terms & Conditions</button></li>
                 <li><button onClick={() => navigateTo('terms')} className="hover:text-white transition">Monthly Payout Policy</button></li>
-                <li><span className="text-slate-400 block text-xs mt-2">Helpline: {siteConfig.contactPhone}</span></li>
+                <li>
+                  <a href={`tel:${siteConfig.contactPhone}`} className="text-slate-300 hover:text-white block text-xs mt-2 font-semibold">
+                    Helpline: {siteConfig.contactPhone}
+                  </a>
+                </li>
               </ul>
             </div>
           </div>
@@ -720,81 +763,97 @@ function HomePage({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {displayedProducts.map((item, idx) => {
-              const subPct = Number(item.subsidyPercent || 70);
-              const totalSub = Math.round(((item.price || 0) * subPct) / 100);
-              const monthlyPayout = Math.round(totalSub / planMonths);
+          {displayedProducts.length === 0 ? (
+            <div className="bg-white rounded-3xl p-10 text-center border border-blue-100 shadow-md space-y-4">
+              <p className="text-slate-600 font-bold">No LED TV models matched the selected screen size and offer filter.</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSize('All');
+                  setSelectedOfferFilter('All');
+                  setPage(1);
+                }}
+                className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm transition">
+                Reset All Filters
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {displayedProducts.map((item, idx) => {
+                const subPct = Number(item.subsidyPercent || 70);
+                const totalSub = Math.round(((item.price || 0) * subPct) / 100);
+                const monthlyPayout = Math.round(totalSub / planMonths);
 
-              return (
-                <div key={item.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 hover:shadow-xl hover:border-blue-200 transition flex flex-col">
-                  {/* Prominent Top Offer Banner inside Card */}
-                  <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white px-4 py-2 flex items-center justify-between text-[11px] font-black">
-                    <span className="text-amber-300">{subPct}% SUBSIDY • {planMonths} MO PLAN</span>
-                    <span className="bg-white/15 px-2 py-0.5 rounded-md">{item.offerType || 'Special Deal'}</span>
-                  </div>
-
-                  <div className="relative h-48 bg-slate-100 overflow-hidden">
-                    <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover hover:scale-105 transition duration-500" />
-                    <span className="absolute top-3 right-3 bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
-                      {item.discount}
-                    </span>
-                    <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
-                      ₹{monthlyPayout.toLocaleString()}/mo
-                    </span>
-                    <span className="absolute bottom-3 left-3 bg-[#071B3A]/90 backdrop-blur-md text-white text-xs font-bold px-3 py-1 rounded-lg">
-                      {item.size}
-                    </span>
-                    {item.extraBadge && (
-                      <span className="absolute bottom-3 right-3 bg-amber-400 text-[#071B3A] text-[10px] font-black px-2.5 py-1 rounded-lg shadow">
-                        {item.extraBadge}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="p-5 flex flex-col flex-grow justify-between space-y-4">
-                    <div>
-                      <h3 className="font-bold text-[#071B3A] text-base sm:text-lg line-clamp-2">{item.name}</h3>
-                      <p className="text-xs text-slate-500 mt-1">{item.resolution}</p>
-
-                      <div className="flex items-baseline space-x-2 mt-3">
-                        <span className="text-2xl font-black text-[#0757D5]">₹{item.price?.toLocaleString()}</span>
-                        <span className="text-sm text-slate-400 line-through">₹{item.originalPrice?.toLocaleString()}</span>
-                      </div>
-
-                      <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1 text-xs">
-                        <div className="flex justify-between font-bold text-emerald-900">
-                          <span>{subPct}% Monthly Subsidy ({planMonths} mo):</span>
-                          <span>₹{monthlyPayout.toLocaleString()}/mo</span>
-                        </div>
-                        <div className="flex justify-between text-emerald-700 font-semibold">
-                          <span>Total Subsidy Credit:</span>
-                          <span>₹{totalSub.toLocaleString()}</span>
-                        </div>
-                        <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-emerald-200/70">
-                          <span>Exchange: +₹{(item.exchangeBonus || 0).toLocaleString()}</span>
-                          <span>Cashback: +₹{(item.cashback || 0).toLocaleString()}</span>
-                        </div>
-                      </div>
+                return (
+                  <div key={item.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 hover:shadow-xl hover:border-blue-200 transition flex flex-col">
+                    {/* Prominent Top Offer Banner inside Card */}
+                    <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white px-4 py-2 flex items-center justify-between text-[11px] font-black">
+                      <span className="text-amber-300">{subPct}% SUBSIDY • {planMonths} MO PLAN</span>
+                      <span className="bg-white/15 px-2 py-0.5 rounded-md">{item.offerType || 'Special Deal'}</span>
                     </div>
 
-                    <button
-                      onClick={() => navigateTo('apply', {
-                        model: item.name,
-                        offer: `${item.size} ${item.brandSeries || ''} — ${subPct}% Subsidy`,
-                        subsidyPercent: subPct,
-                        subsidyMonths: planMonths,
-                        tvPrice: item.price
-                      })}
-                      className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition flex items-center justify-center space-x-2 text-sm">
-                      <span>Apply for {subPct}% Subsidy</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
+                    <div className="relative h-48 bg-slate-100 overflow-hidden">
+                      <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover hover:scale-105 transition duration-500" />
+                      <span className="absolute top-3 right-3 bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
+                        {item.discount}
+                      </span>
+                      <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
+                        ₹{monthlyPayout.toLocaleString()}/mo
+                      </span>
+                      <span className="absolute bottom-3 left-3 bg-[#071B3A]/90 backdrop-blur-md text-white text-xs font-bold px-3 py-1 rounded-lg">
+                        {item.size}
+                      </span>
+                      {item.extraBadge && (
+                        <span className="absolute bottom-3 right-3 bg-amber-400 text-[#071B3A] text-[10px] font-black px-2.5 py-1 rounded-lg shadow">
+                          {item.extraBadge}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="p-5 flex flex-col flex-grow justify-between space-y-4">
+                      <div>
+                        <h3 className="font-bold text-[#071B3A] text-base sm:text-lg line-clamp-2">{item.name}</h3>
+                        <p className="text-xs text-slate-500 mt-1">{item.resolution}</p>
+
+                        <div className="flex items-baseline space-x-2 mt-3">
+                          <span className="text-2xl font-black text-[#0757D5]">₹{item.price?.toLocaleString()}</span>
+                          <span className="text-sm text-slate-400 line-through">₹{item.originalPrice?.toLocaleString()}</span>
+                        </div>
+
+                        <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1 text-xs">
+                          <div className="flex justify-between font-bold text-emerald-900">
+                            <span>{subPct}% Monthly Subsidy ({planMonths} mo):</span>
+                            <span>₹{monthlyPayout.toLocaleString()}/mo</span>
+                          </div>
+                          <div className="flex justify-between text-emerald-700 font-semibold">
+                            <span>Total Subsidy Credit:</span>
+                            <span>₹{totalSub.toLocaleString()}</span>
+                          </div>
+                          <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-emerald-200/70">
+                            <span>Exchange: +₹{(item.exchangeBonus || 0).toLocaleString()}</span>
+                            <span>Cashback: +₹{(item.cashback || 0).toLocaleString()}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => navigateTo('apply', {
+                          model: item.name,
+                          offer: `${item.size} ${item.brandSeries || ''} — ${subPct}% Subsidy`,
+                          subsidyPercent: subPct,
+                          subsidyMonths: planMonths,
+                          tvPrice: item.price
+                        })}
+                        className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition flex items-center justify-center space-x-2 text-sm">
+                        <span>Apply for {subPct}% Subsidy</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
 
           {/* Pagination Controls */}
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-blue-100 shadow-sm">
@@ -995,77 +1054,92 @@ function OffersPage({ navigateTo, offers }: { navigateTo: (r: PublicRoute, opts?
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {filteredOffers.map((offer, idx) => {
-          const subPct = Number(offer.subsidyPercent || 70);
-          const totalSub = offer.totalSubsidy || Math.round(((offer.offerPrice || 0) * subPct) / 100);
-          const monthlyAmt = Math.round(totalSub / previewMonths);
+      {filteredOffers.length === 0 ? (
+        <div className="bg-white rounded-3xl p-10 text-center border border-blue-100 shadow-md space-y-4">
+          <p className="text-slate-600 font-bold">No offers matched your selected category and screen size.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setFilterType('All');
+              setFilterSize('All');
+            }}
+            className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-5 py-2.5 rounded-xl text-sm transition">
+            Reset Offer Filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredOffers.map((offer, idx) => {
+            const subPct = Number(offer.subsidyPercent || 70);
+            const totalSub = offer.totalSubsidy || Math.round(((offer.offerPrice || 0) * subPct) / 100);
+            const monthlyAmt = Math.round(totalSub / previewMonths);
 
-          return (
-            <div key={offer.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col justify-between">
-              <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-2.5 flex items-center justify-between text-xs font-black">
-                <span>UP TO {subPct}% SUBSIDY</span>
-                <span>₹{monthlyAmt.toLocaleString()}/mo × {previewMonths} Mo</span>
-              </div>
+            return (
+              <div key={offer.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col justify-between">
+                <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-2.5 flex items-center justify-between text-xs font-black">
+                  <span>UP TO {subPct}% SUBSIDY</span>
+                  <span>₹{monthlyAmt.toLocaleString()}/mo × {previewMonths} Mo</span>
+                </div>
 
-              <div className="p-6 space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center space-x-2">
-                    <span className="bg-red-600 text-white text-xs font-black px-3 py-1 rounded-xl">
-                      {offer.discountBadge || `${offer.discountPercentage}% OFF`}
-                    </span>
-                    {offer.size && (
-                      <span className="bg-[#071B3A] text-white text-xs font-bold px-2.5 py-1 rounded-lg">
-                        {offer.size}
+                <div className="p-6 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center space-x-2">
+                      <span className="bg-red-600 text-white text-xs font-black px-3 py-1 rounded-xl">
+                        {offer.discountBadge || `${offer.discountPercentage}% OFF`}
                       </span>
-                    )}
+                      {offer.size && (
+                        <span className="bg-[#071B3A] text-white text-xs font-bold px-2.5 py-1 rounded-lg">
+                          {offer.size}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-400">Valid till {offer.validUntil}</span>
                   </div>
-                  <span className="text-[11px] font-bold text-slate-400">Valid till {offer.validUntil}</span>
+
+                  <h3 className="text-xl font-black text-[#071B3A]">{offer.title}</h3>
+                  <p className="text-xs font-bold text-[#0757D5]">{offer.model}</p>
+                  <p className="text-slate-600 text-sm leading-relaxed">{offer.description}</p>
+
+                  <div className="bg-blue-50/70 border border-blue-100 rounded-2xl p-3 text-xs space-y-1">
+                    <div className="flex justify-between font-bold text-[#071B3A]">
+                      <span>Total Subsidy ({subPct}%):</span>
+                      <span className="text-emerald-700">₹{totalSub.toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600 font-semibold">
+                      <span>Exchange Bonus:</span>
+                      <span>Up to ₹{(offer.exchangeBonus || 0).toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-600 font-semibold">
+                      <span>Instant Cashback:</span>
+                      <span>₹{(offer.cashback || 0).toLocaleString()}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-baseline space-x-2 pt-1">
+                    <span className="text-2xl font-black text-[#0757D5]">₹{offer.offerPrice?.toLocaleString()}</span>
+                    <span className="text-sm text-slate-400 line-through">₹{offer.originalPrice?.toLocaleString()}</span>
+                  </div>
                 </div>
 
-                <h3 className="text-xl font-black text-[#071B3A]">{offer.title}</h3>
-                <p className="text-xs font-bold text-[#0757D5]">{offer.model}</p>
-                <p className="text-slate-600 text-sm leading-relaxed">{offer.description}</p>
-
-                <div className="bg-blue-50/70 border border-blue-100 rounded-2xl p-3 text-xs space-y-1">
-                  <div className="flex justify-between font-bold text-[#071B3A]">
-                    <span>Total Subsidy ({subPct}%):</span>
-                    <span className="text-emerald-700">₹{totalSub.toLocaleString()}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600 font-semibold">
-                    <span>Exchange Bonus:</span>
-                    <span>Up to ₹{(offer.exchangeBonus || 0).toLocaleString()}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600 font-semibold">
-                    <span>Instant Cashback:</span>
-                    <span>₹{(offer.cashback || 0).toLocaleString()}</span>
-                  </div>
-                </div>
-
-                <div className="flex items-baseline space-x-2 pt-1">
-                  <span className="text-2xl font-black text-[#0757D5]">₹{offer.offerPrice?.toLocaleString()}</span>
-                  <span className="text-sm text-slate-400 line-through">₹{offer.originalPrice?.toLocaleString()}</span>
+                <div className="p-6 pt-0">
+                  <button
+                    onClick={() => navigateTo('apply', {
+                      model: offer.model,
+                      offer: offer.title,
+                      subsidyPercent: subPct,
+                      subsidyMonths: previewMonths,
+                      tvPrice: offer.offerPrice
+                    })}
+                    className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition flex items-center justify-center space-x-2">
+                    <span>Book Offer & {subPct}% Subsidy</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
-
-              <div className="p-6 pt-0">
-                <button
-                  onClick={() => navigateTo('apply', {
-                    model: offer.model,
-                    offer: offer.title,
-                    subsidyPercent: subPct,
-                    subsidyMonths: previewMonths,
-                    tvPrice: offer.offerPrice
-                  })}
-                  className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition flex items-center justify-center space-x-2">
-                  <span>Book Offer & {subPct}% Subsidy</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -1283,110 +1357,129 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
       </div>
 
       {/* Product Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-        {visibleProducts.map((prod, idx) => {
-          const subPct = Number(prod.subsidyPercent || 70);
-          const totalSub = Math.round(((prod.price || 0) * subPct) / 100);
-          const monthlyAmt = Math.round(totalSub / planMonths);
-          const hubMeta = selectedDistrict !== 'All'
-            ? (prod.districtHubOffers?.[selectedDistrict] || {
-                ...(HARYANA_DISTRICT_OFFERS[selectedDistrict] || { eta: '24-48h Delivery', localOffer: 'Free Wall-Mount' }),
-                stockCount: 8
-              })
-            : null;
+      {visibleProducts.length === 0 ? (
+        <div className="bg-white rounded-3xl p-12 text-center border border-blue-100 shadow-md space-y-4">
+          <p className="text-slate-600 font-bold text-base">No LED TVs matched your current search or filter settings.</p>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedSize('All');
+              setSelectedOfferType('All');
+              setSelectedDistrict('All');
+              setSearchTerm('');
+              setSortBy('default');
+              setPage(1);
+            }}
+            className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-xl text-sm transition">
+            Reset All Catalog Filters
+          </button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+          {visibleProducts.map((prod, idx) => {
+            const subPct = Number(prod.subsidyPercent || 70);
+            const totalSub = Math.round(((prod.price || 0) * subPct) / 100);
+            const monthlyAmt = Math.round(totalSub / planMonths);
+            const hubMeta = selectedDistrict !== 'All'
+              ? (prod.districtHubOffers?.[selectedDistrict] || {
+                  ...(HARYANA_DISTRICT_OFFERS[selectedDistrict] || { eta: '24-48h Delivery', localOffer: 'Free Wall-Mount' }),
+                  stockCount: 8
+                })
+              : null;
 
-          return (
-            <div key={prod.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col">
-              <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white px-4 py-2 flex items-center justify-between text-xs font-black">
-                <span className="text-amber-300">{subPct}% SUBSIDY • {planMonths} MO</span>
-                <span className="text-cyan-200">{prod.sku || prod.size}</span>
-              </div>
-
-              <div className="relative h-56 bg-slate-100 overflow-hidden">
-                <img src={prod.imageUrl} alt={prod.name} className="w-full h-full object-cover hover:scale-105 transition duration-500" />
-                <span className="absolute top-3 right-3 bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-xl">
-                  {prod.discount}
-                </span>
-                <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
-                  ₹{monthlyAmt.toLocaleString()}/mo
-                </span>
-                <span className="absolute bottom-3 left-3 bg-[#071B3A] text-white text-xs font-bold px-3 py-1 rounded-lg">
-                  {prod.size}
-                </span>
-                {prod.extraBadge && (
-                  <span className="absolute bottom-3 right-3 bg-amber-400 text-[#071B3A] text-[10px] font-black px-2.5 py-1 rounded-lg shadow">
-                    {prod.extraBadge}
-                  </span>
-                )}
-              </div>
-
-              <div className="p-6 flex flex-col flex-grow justify-between space-y-5">
-                <div className="space-y-3">
-                  <h3 className="text-lg font-black text-[#071B3A]">{prod.name}</h3>
-                  <div className="space-y-1.5 text-xs text-slate-600">
-                    <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.resolution}</span></div>
-                    <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.sound}</span></div>
-                    <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.warranty || prod.connectivity}</span></div>
-                  </div>
-
-                  {hubMeta ? (
-                    <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs space-y-1">
-                      <div className="flex items-center justify-between font-black text-[#0757D5]">
-                        <span className="flex items-center space-x-1">
-                          <MapPin className="w-3.5 h-3.5" />
-                          <span>{selectedDistrict} Hub: In Stock ({hubMeta.stockCount} units)</span>
-                        </span>
-                      </div>
-                      <p className="text-slate-700 font-semibold">{hubMeta.eta}</p>
-                      <p className="text-emerald-700 font-bold">District Offer: {hubMeta.localOffer}</p>
-                    </div>
-                  ) : Array.isArray(prod.availableDistricts) && (
-                    <div className="text-[11px] font-bold text-[#0757D5] bg-blue-50/70 border border-blue-100 rounded-xl px-3 py-1.5 flex items-center space-x-1.5">
-                      <MapPin className="w-3.5 h-3.5 shrink-0" />
-                      <span>Available across {prod.availableDistricts.length} Haryana Districts</span>
-                    </div>
-                  )}
-
-                  <div className="flex items-baseline space-x-3 pt-1">
-                    <span className="text-3xl font-black text-[#0757D5]">₹{prod.price?.toLocaleString()}</span>
-                    <span className="text-sm text-slate-400 line-through">₹{prod.originalPrice?.toLocaleString()}</span>
-                  </div>
-
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs space-y-1">
-                    <div className="flex justify-between font-bold text-emerald-900">
-                      <span>{subPct}% Monthly Subsidy ({planMonths} mo):</span>
-                      <span>₹{monthlyAmt.toLocaleString()}/month</span>
-                    </div>
-                    <div className="flex justify-between text-emerald-700 font-semibold">
-                      <span>Total Subsidy Benefit:</span>
-                      <span>₹{totalSub.toLocaleString()}</span>
-                    </div>
-                    <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-emerald-200/70">
-                      <span>Exchange: +₹{(prod.exchangeBonus || 0).toLocaleString()}</span>
-                      <span>Cashback: +₹{(prod.cashback || 0).toLocaleString()}</span>
-                    </div>
-                  </div>
+            return (
+              <div key={prod.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col">
+                <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white px-4 py-2 flex items-center justify-between text-xs font-black">
+                  <span className="text-amber-300">{subPct}% SUBSIDY • {planMonths} MO</span>
+                  <span className="text-cyan-200">{prod.sku || prod.size}</span>
                 </div>
 
-                <button
-                  onClick={() => navigateTo('apply', {
-                    model: prod.name,
-                    offer: `${prod.size} ${prod.brandSeries || ''} — ${subPct}% Monthly Subsidy`,
-                    subsidyPercent: subPct,
-                    subsidyMonths: planMonths,
-                    tvPrice: prod.price,
-                    state: selectedDistrict !== 'All' ? 'Haryana' : undefined,
-                    district: selectedDistrict !== 'All' ? selectedDistrict : undefined
-                  })}
-                  className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2">
-                  <span>Apply ({subPct}% Subsidy • {planMonths} Mo)</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
+                <div className="relative h-56 bg-slate-100 overflow-hidden">
+                  <img src={prod.imageUrl} alt={prod.name} className="w-full h-full object-cover hover:scale-105 transition duration-500" />
+                  <span className="absolute top-3 right-3 bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-xl">
+                    {prod.discount}
+                  </span>
+                  <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
+                    ₹{monthlyAmt.toLocaleString()}/mo
+                  </span>
+                  <span className="absolute bottom-3 left-3 bg-[#071B3A] text-white text-xs font-bold px-3 py-1 rounded-lg">
+                    {prod.size}
+                  </span>
+                  {prod.extraBadge && (
+                    <span className="absolute bottom-3 right-3 bg-amber-400 text-[#071B3A] text-[10px] font-black px-2.5 py-1 rounded-lg shadow">
+                      {prod.extraBadge}
+                    </span>
+                  )}
+                </div>
+
+                <div className="p-6 flex flex-col flex-grow justify-between space-y-5">
+                  <div className="space-y-3">
+                    <h3 className="text-lg font-black text-[#071B3A]">{prod.name}</h3>
+                    <div className="space-y-1.5 text-xs text-slate-600">
+                      <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.resolution}</span></div>
+                      <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.sound}</span></div>
+                      <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.warranty || prod.connectivity}</span></div>
+                    </div>
+
+                    {hubMeta ? (
+                      <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs space-y-1">
+                        <div className="flex items-center justify-between font-black text-[#0757D5]">
+                          <span className="flex items-center space-x-1">
+                            <MapPin className="w-3.5 h-3.5" />
+                            <span>{selectedDistrict} Hub: In Stock ({hubMeta.stockCount} units)</span>
+                          </span>
+                        </div>
+                        <p className="text-slate-700 font-semibold">{hubMeta.eta}</p>
+                        <p className="text-emerald-700 font-bold">District Offer: {hubMeta.localOffer}</p>
+                      </div>
+                    ) : Array.isArray(prod.availableDistricts) && (
+                      <div className="text-[11px] font-bold text-[#0757D5] bg-blue-50/70 border border-blue-100 rounded-xl px-3 py-1.5 flex items-center space-x-1.5">
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>Available across {prod.availableDistricts.length} Haryana Districts</span>
+                      </div>
+                    )}
+
+                    <div className="flex items-baseline space-x-3 pt-1">
+                      <span className="text-3xl font-black text-[#0757D5]">₹{prod.price?.toLocaleString()}</span>
+                      <span className="text-sm text-slate-400 line-through">₹{prod.originalPrice?.toLocaleString()}</span>
+                    </div>
+
+                    <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs space-y-1">
+                      <div className="flex justify-between font-bold text-emerald-900">
+                        <span>{subPct}% Monthly Subsidy ({planMonths} mo):</span>
+                        <span>₹{monthlyAmt.toLocaleString()}/month</span>
+                      </div>
+                      <div className="flex justify-between text-emerald-700 font-semibold">
+                        <span>Total Subsidy Benefit:</span>
+                        <span>₹{totalSub.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-emerald-200/70">
+                        <span>Exchange: +₹{(prod.exchangeBonus || 0).toLocaleString()}</span>
+                        <span>Cashback: +₹{(prod.cashback || 0).toLocaleString()}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => navigateTo('apply', {
+                      model: prod.name,
+                      offer: `${prod.size} ${prod.brandSeries || ''} — ${subPct}% Monthly Subsidy`,
+                      subsidyPercent: subPct,
+                      subsidyMonths: planMonths,
+                      tvPrice: prod.price,
+                      state: selectedDistrict !== 'All' ? 'Haryana' : undefined,
+                      district: selectedDistrict !== 'All' ? selectedDistrict : undefined
+                    })}
+                    className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2">
+                    <span>Apply ({subPct}% Subsidy • {planMonths} Mo)</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Pagination Bar */}
       {!showAll && totalPages > 1 && (
@@ -1600,7 +1693,9 @@ function EligibilityPage({ navigateTo, products }: { navigateTo: (r: PublicRoute
                 subsidyPercent,
                 subsidyMonths,
                 exchangeIncluded: includeExchange ? `Yes (₹${exchangeBonus.toLocaleString()} Bonus)` : 'No',
-                tvPrice
+                tvPrice,
+                state: 'Maharashtra',
+                district
               })}
               className="w-full bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black py-4 rounded-xl shadow transition text-center">
               Continue to Apply With This Plan
@@ -1621,6 +1716,7 @@ function ApplyPage({
   offers,
   prefill,
   initialReferralCode,
+  customerUser,
   onApplicationCreated
 }: {
   navigateTo: (r: PublicRoute) => void;
@@ -1628,6 +1724,7 @@ function ApplyPage({
   offers: any[];
   prefill?: ApplyNavigationOptions;
   initialReferralCode?: string;
+  customerUser?: { id: string; email: string; fullName?: string } | null;
   onApplicationCreated: (app: any) => void;
 }) {
   const defaultModel = prefill?.model || (products[3]?.name || 'Apex 43" 120Hz Gaming HDMI 2.1 Gaming TV');
@@ -1635,9 +1732,9 @@ function ApplyPage({
 
   const [sizeFilter, setSizeFilter] = useState('All');
   const [formData, setFormData] = useState({
-    fullName: '',
+    fullName: customerUser?.fullName || '',
     mobile: '',
-    email: '',
+    email: customerUser?.email || '',
     address: '',
     state: prefill?.state || 'Maharashtra',
     district: prefill?.district || (prefill?.state === 'Haryana' ? 'Gurugram' : 'Pune'),
@@ -1653,10 +1750,26 @@ function ApplyPage({
     referralCode: initialReferralCode || ''
   });
 
-  const [attachedDocs, setAttachedDocs] = useState<Array<{ name: string; type: string; size: string }>>([]);
+  const [attachedDocs, setAttachedDocs] = useState<Array<{ name: string; type: string; size: string; mimeType?: string; contentBase64?: string }>>([]);
   const [submittedApp, setSubmittedApp] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setFormData(prev => ({
+      ...prev,
+      fullName: prev.fullName || customerUser?.fullName || '',
+      email: prev.email || customerUser?.email || '',
+      state: prefill?.state || prev.state,
+      district: prefill?.district || prev.district,
+      tvModel: prefill?.model || (products.some(p => p.name === prev.tvModel) ? prev.tvModel : (products[3]?.name || prev.tvModel)),
+      selectedItem: prefill?.offer || (offers.some(o => o.title === prev.selectedItem) ? prev.selectedItem : (offers[0]?.title || prev.selectedItem)),
+      subsidyPercent: prefill?.subsidyPercent ?? prev.subsidyPercent,
+      subsidyMonths: prefill?.subsidyMonths ?? prev.subsidyMonths,
+      exchangeIncluded: prefill?.exchangeIncluded || prev.exchangeIncluded,
+      referralCode: initialReferralCode || prev.referralCode
+    }));
+  }, [prefill, initialReferralCode, customerUser?.fullName, customerUser?.email, products, offers]);
 
   const filteredModels = sizeFilter === 'All'
     ? products
@@ -1676,10 +1789,15 @@ function ApplyPage({
     }
     setErrorMsg('');
     const sizeKb = `${Math.max(1, Math.round(file.size / 1024))} KB`;
-    setAttachedDocs(prev => [
-      ...prev.filter(d => d.type !== docType),
-      { name: file.name, type: docType, size: sizeKb }
-    ]);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const contentBase64 = typeof reader.result === 'string' ? reader.result : undefined;
+      setAttachedDocs(prev => [
+        ...prev.filter(d => d.type !== docType),
+        { name: file.name, type: docType, size: sizeKb, mimeType: file.type, contentBase64 }
+      ]);
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -1708,6 +1826,59 @@ function ApplyPage({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleDownloadReceipt = () => {
+    if (!submittedApp) return;
+    const htmlReceipt = `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Sainex LED TV Subsidy Receipt - ${submittedApp.id}</title>
+    <style>
+      body { font-family: sans-serif; padding: 40px; color: #071B3A; background: #f8fafc; }
+      .header { text-align: center; border-bottom: 2px solid #0757D5; padding-bottom: 20px; margin-bottom: 30px; }
+      .brand { font-size: 14px; font-weight: bold; color: #0757D5; text-transform: uppercase; }
+      .title { font-size: 24px; font-weight: 900; margin-top: 5px; }
+      .receipt-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 24px; max-width: 600px; margin: 0 auto; }
+      .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+      .label { color: #64748b; font-weight: 600; }
+      .value { font-weight: 700; color: #0f172a; text-align: right; }
+      .footer { text-align: center; margin-top: 40px; font-size: 12px; color: #94a3b8; }
+    </style>
+  </head>
+  <body>
+    <div class="header">
+      <div class="brand">Sainex LED TV Manufacturing Point • Pune, Maharashtra</div>
+      <div class="title">Official Subsidy Application Receipt</div>
+    </div>
+    <div class="receipt-card">
+      <div class="row"><span class="label">Application ID:</span><span class="value" style="color: #0757D5;">${submittedApp.id}</span></div>
+      <div class="row"><span class="label">Applicant Name:</span><span class="value">${submittedApp.fullName}</span></div>
+      <div class="row"><span class="label">Mobile Number:</span><span class="value">${submittedApp.mobile}</span></div>
+      <div class="row"><span class="label">Email Address:</span><span class="value">${submittedApp.email}</span></div>
+      <div class="row"><span class="label">District & State:</span><span class="value">${submittedApp.district}, ${submittedApp.state} (PIN: ${submittedApp.pincode})</span></div>
+      <div class="row"><span class="label">Selected LED TV Model:</span><span class="value">${submittedApp.tvModel}</span></div>
+      <div class="row"><span class="label">Subsidy Plan:</span><span class="value">${submittedApp.subsidyPercent}% Subsidy (${submittedApp.subsidyMonths} Months Plan)</span></div>
+      <div class="row"><span class="label">Monthly Subsidy Payout:</span><span class="value" style="color: #047857;">₹${(submittedApp.monthlySubsidyAmount || 0).toLocaleString()} / month</span></div>
+      <div class="row"><span class="label">Total Subsidy Benefit:</span><span class="value" style="color: #0757D5;">₹${(submittedApp.totalSubsidyAmount || 0).toLocaleString()}</span></div>
+      <div class="row"><span class="label">Old TV Exchange:</span><span class="value">${submittedApp.exchangeIncluded || 'No'}</span></div>
+      <div class="row"><span class="label">Submission Status:</span><span class="value">${submittedApp.status}</span></div>
+      <div class="row"><span class="label">Submission Date:</span><span class="value">${submittedApp.date || new Date().toLocaleDateString('en-GB')}</span></div>
+    </div>
+    <div class="footer">
+      Sainex LED TV Manufacturing Point, Pune, Maharashtra • Official Verified Receipt<br>
+      Generated on ${new Date().toLocaleString()}
+    </div>
+  </body>
+</html>`;
+    const blob = new Blob([htmlReceipt], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Sainex-Receipt-${submittedApp.id}.html`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
   };
 
   if (submittedApp) {
@@ -1752,76 +1923,39 @@ function ApplyPage({
 
         <div className="flex flex-wrap justify-center gap-4 pt-4">
           <button
-            onClick={() => {
-              const printWindow = window.open('', '_blank');
-              if (printWindow) {
-                printWindow.document.write(`
-                  <html>
-                    <head>
-                      <title>Sainex LED TV Subsidy Receipt - ${submittedApp.id}</title>
-                      <style>
-                        body { font-family: sans-serif; padding: 40px; color: #071B3A; }
-                        .header { text-align: center; border-bottom: 2px solid #0757D5; padding-bottom: 20px; margin-bottom: 30px; }
-                        .brand { font-size: 14px; font-weight: bold; color: #0757D5; text-transform: uppercase; }
-                        .title { font-size: 24px; font-weight: 900; margin-top: 5px; }
-                        .receipt-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 24px; max-width: 600px; margin: 0 auto; }
-                        .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
-                        .label { color: #64748b; font-weight: 600; }
-                        .value { font-weight: 700; color: #0f172a; text-align: right; }
-                        .footer { text-align: center; margin-top: 40px; font-size: 12px; color: #94a3b8; }
-                      </style>
-                    </head>
-                    <body>
-                      <div class="header">
-                        <div class="brand">Sainex LED TV Manufacturing Point • Pune, Maharashtra</div>
-                        <div class="title">Official Subsidy Application Receipt</div>
-                      </div>
-                      <div class="receipt-card">
-                        <div class="row"><span class="label">Application ID:</span><span class="value" style="color: #0757D5;">${submittedApp.id}</span></div>
-                        <div class="row"><span class="label">Applicant Name:</span><span class="value">${submittedApp.fullName}</span></div>
-                        <div class="row"><span class="label">Mobile Number:</span><span class="value">${submittedApp.mobile}</span></div>
-                        <div class="row"><span class="label">Email Address:</span><span class="value">${submittedApp.email}</span></div>
-                        <div class="row"><span class="label">District & State:</span><span class="value">${submittedApp.district}, ${submittedApp.state} (PIN: ${submittedApp.pincode})</span></div>
-                        <div class="row"><span class="label">Selected LED TV Model:</span><span class="value">${submittedApp.tvModel}</span></div>
-                        <div class="row"><span class="label">Subsidy Plan:</span><span class="value">${submittedApp.subsidyPercent}% Subsidy (${submittedApp.subsidyMonths} Months Plan)</span></div>
-                        <div class="row"><span class="label">Monthly Subsidy Payout:</span><span class="value" style="color: #047857;">₹${(submittedApp.monthlySubsidyAmount || 0).toLocaleString()} / month</span></div>
-                        <div class="row"><span class="label">Total Subsidy Benefit:</span><span class="value" style="color: #0757D5;">₹${(submittedApp.totalSubsidyAmount || 0).toLocaleString()}</span></div>
-                        <div class="row"><span class="label">Old TV Exchange:</span><span class="value">${submittedApp.exchangeIncluded || 'No'}</span></div>
-                        <div class="row"><span class="label">Submission Status:</span><span class="value">${submittedApp.status}</span></div>
-                        <div class="row"><span class="label">Submission Date:</span><span class="value">${submittedApp.date || new Date().toLocaleDateString('en-GB')}</span></div>
-                      </div>
-                      <div class="footer">
-                        Sainex LED TV Manufacturing Point, Pune, Maharashtra • Official Verified Receipt<br>
-                        Generated on ${new Date().toLocaleString()}
-                      </div>
-                      <script>
-                        window.onload = function() { window.print(); };
-                      </script>
-                    </body>
-                  </html>
-                `);
-                printWindow.document.close();
-              }
-            }}
+            type="button"
+            onClick={handleDownloadReceipt}
             className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-3.5 rounded-xl shadow transition flex items-center space-x-2">
             <Download className="w-5 h-5" />
-            <span>Download PDF Receipt</span>
+            <span>Download Official Receipt</span>
           </button>
           <button
+            type="button"
             onClick={() => navigateTo('dashboard')}
             className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-6 py-3.5 rounded-xl shadow transition flex items-center space-x-2">
             <Users className="w-5 h-5" />
             <span>Open User Dashboard & Refer a Friend</span>
           </button>
           <button
+            type="button"
             onClick={() => navigateTo('track')}
             className="bg-[#0757D5] text-white font-bold px-6 py-3.5 rounded-xl shadow hover:bg-blue-700 transition">
             Track Application Status
           </button>
           <button
+            type="button"
             onClick={() => navigateTo('documents')}
             className="bg-slate-100 text-[#0757D5] font-bold px-6 py-3.5 rounded-xl shadow hover:bg-slate-200 transition">
             Upload Documents
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSubmittedApp(null);
+              setAttachedDocs([]);
+            }}
+            className="bg-white border border-slate-300 text-slate-700 font-bold px-6 py-3.5 rounded-xl shadow-sm hover:bg-slate-50 transition">
+            Submit Another Application
           </button>
         </div>
       </div>
@@ -2088,18 +2222,31 @@ function ApplyPage({
               {['Purchase Invoice', 'Address Proof', 'ID / Exchange Proof'].map(docType => {
                 const attached = attachedDocs.find(d => d.type === docType);
                 return (
-                  <label key={docType} className="bg-white border border-slate-200 rounded-xl p-4 cursor-pointer hover:border-[#0757D5] transition block">
-                    <span className="block text-xs font-bold text-[#071B3A] mb-1">{docType}</span>
-                    <span className="text-xs text-slate-500 block truncate">
-                      {attached ? `Attached: ${attached.name} (${attached.size})` : 'Click to choose file'}
-                    </span>
-                    <input
-                      type="file"
-                      accept=".pdf,.jpg,.jpeg,.png"
-                      className="hidden"
-                      onChange={e => handleFileAttach(docType, e.target.files)}
-                    />
-                  </label>
+                  <div key={docType} className="bg-white border border-slate-200 rounded-xl p-4 hover:border-[#0757D5] transition space-y-2">
+                    <label className="cursor-pointer block">
+                      <span className="block text-xs font-bold text-[#071B3A] mb-1">{docType}</span>
+                      <span className="text-xs text-slate-500 block truncate">
+                        {attached ? `Attached: ${attached.name} (${attached.size})` : 'Click to choose file'}
+                      </span>
+                      <input
+                        type="file"
+                        accept=".pdf,.jpg,.jpeg,.png"
+                        className="hidden"
+                        onChange={e => {
+                          handleFileAttach(docType, e.target.files);
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    {attached && (
+                      <button
+                        type="button"
+                        onClick={() => setAttachedDocs(prev => prev.filter(d => d.type !== docType))}
+                        className="text-[11px] font-bold text-red-600 hover:text-red-700">
+                        Remove file
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -2144,24 +2291,51 @@ function ApplyPage({
 // ----------------------------------------------------------------------
 function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void }) {
   const [applicationId, setApplicationId] = useState('');
-  const [selectedFiles, setSelectedFiles] = useState<Array<{ name: string; type: string; size: string }>>([]);
+  const [selectedFiles, setSelectedFiles] = useState<Array<{ name: string; type: string; size: string; mimeType?: string; contentBase64?: string }>>([]);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
   const handleFileSelect = (files: FileList | null) => {
     if (!files) return;
-    const valid: Array<{ name: string; type: string; size: string }> = [];
+    const filesToRead: File[] = [];
+    const oversized: string[] = [];
     for (let i = 0; i < files.length; i++) {
-      const f = files[i];
-      if (f.size <= 5 * 1024 * 1024) {
-        valid.push({
-          name: f.name,
-          type: 'Uploaded Document',
-          size: `${Math.max(1, Math.round(f.size / 1024))} KB`
-        });
+      if (files[i].size <= 5 * 1024 * 1024) {
+        filesToRead.push(files[i]);
+      } else {
+        oversized.push(files[i].name);
       }
     }
-    setSelectedFiles(valid);
+    if (oversized.length > 0) {
+      setErrorMsg(`Skipped file(s) over 5MB limit: ${oversized.join(', ')}`);
+    } else {
+      setErrorMsg('');
+    }
+    Promise.all(
+      filesToRead.map(
+        f =>
+          new Promise<{ name: string; type: string; size: string; mimeType?: string; contentBase64?: string }>(resolve => {
+            const reader = new FileReader();
+            reader.onload = () => {
+              resolve({
+                name: f.name,
+                type: 'Uploaded Document',
+                size: `${Math.max(1, Math.round(f.size / 1024))} KB`,
+                mimeType: f.type,
+                contentBase64: typeof reader.result === 'string' ? reader.result : undefined
+              });
+            };
+            reader.onerror = () => {
+              resolve({
+                name: f.name,
+                type: 'Uploaded Document',
+                size: `${Math.max(1, Math.round(f.size / 1024))} KB`
+              });
+            };
+            reader.readAsDataURL(f);
+          })
+      )
+    ).then(valid => setSelectedFiles(valid));
   };
 
   const handleUploadSubmit = async (e: React.FormEvent) => {
@@ -2313,7 +2487,10 @@ function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute, opts?: App
               multiple
               accept=".pdf,.jpg,.jpeg,.png"
               className="hidden"
-              onChange={e => handleFileSelect(e.target.files)}
+              onChange={e => {
+                handleFileSelect(e.target.files);
+                e.target.value = '';
+              }}
             />
           </label>
 
@@ -2321,9 +2498,14 @@ function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute, opts?: App
             <div className="bg-blue-50 border border-blue-200 p-4 rounded-2xl space-y-2 text-sm">
               <span className="font-bold text-[#071B3A] block">Selected Files:</span>
               {selectedFiles.map((f, idx) => (
-                <div key={idx} className="flex justify-between text-xs font-semibold text-slate-700">
-                  <span>{f.name}</span>
-                  <span>{f.size}</span>
+                <div key={idx} className="flex items-center justify-between text-xs font-semibold text-slate-700 gap-2">
+                  <span className="truncate">{f.name} ({f.size})</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFiles(prev => prev.filter((_, i) => i !== idx))}
+                    className="text-red-600 hover:text-red-700 font-bold shrink-0">
+                    Remove
+                  </button>
                 </div>
               ))}
             </div>
@@ -2364,19 +2546,28 @@ function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute, opts?: App
 // ----------------------------------------------------------------------
 // TRACK APPLICATION PAGE
 // ----------------------------------------------------------------------
-function TrackPage({ onOpenDashboard }: { onOpenDashboard?: (appId: string) => void }) {
-  const [searchId, setSearchId] = useState('');
+function TrackPage({
+  initialTrackId,
+  navigateTo,
+  onOpenDashboard
+}: {
+  initialTrackId?: string;
+  navigateTo?: (r: PublicRoute) => void;
+  onOpenDashboard?: (appId: string) => void;
+}) {
+  const [searchId, setSearchId] = useState(initialTrackId || '');
   const [errorMsg, setErrorMsg] = useState('');
   const [appResult, setAppResult] = useState<any>(null);
   const [whatsappSent, setWhatsappSent] = useState(false);
 
-  const handleTrack = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const lookupApplication = async (idToFetch: string) => {
+    const clean = idToFetch.trim();
+    if (!clean) return;
     setErrorMsg('');
     setAppResult(null);
     setWhatsappSent(false);
     try {
-      const res = await fetch(`/api/applications/${encodeURIComponent(searchId.trim())}`);
+      const res = await fetch(`/api/applications/${encodeURIComponent(clean)}`);
       if (res.ok) {
         const data = await res.json();
         setAppResult(data);
@@ -2386,6 +2577,18 @@ function TrackPage({ onOpenDashboard }: { onOpenDashboard?: (appId: string) => v
     } catch {
       setErrorMsg('Unable to check status right now.');
     }
+  };
+
+  useEffect(() => {
+    if (initialTrackId) {
+      setSearchId(initialTrackId);
+      lookupApplication(initialTrackId);
+    }
+  }, [initialTrackId]);
+
+  const handleTrack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await lookupApplication(searchId);
   };
 
   return (
@@ -2560,17 +2763,17 @@ function TrackPage({ onOpenDashboard }: { onOpenDashboard?: (appId: string) => v
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4">
-                    <button
-                      onClick={() => {
-                        setWhatsappSent(true);
-                        window.open(`https://api.whatsapp.com/send?phone=${appResult.mobile}&text=${encodeURIComponent(waText)}`, '_blank');
-                      }}
-                      className={`text-white font-bold px-6 py-3.5 rounded-xl text-sm shadow transition flex items-center space-x-2 ${
+                    <a
+                      href={`https://api.whatsapp.com/send?phone=${encodeURIComponent(String(appResult.mobile || '').replace(/\D/g, ''))}&text=${encodeURIComponent(waText)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setWhatsappSent(true)}
+                      className={`text-white font-bold px-6 py-3.5 rounded-xl text-sm shadow transition inline-flex items-center space-x-2 ${
                         isRejected ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
                       }`}>
                       <MessageCircle className="w-5 h-5" />
                       <span>Send Automated WhatsApp Notification</span>
-                    </button>
+                    </a>
                     {whatsappSent && (
                       <span className="text-xs font-bold text-emerald-700 flex items-center space-x-1">
                         <CheckCircle2 className="w-4 h-4" />
@@ -2656,9 +2859,19 @@ function TrackPage({ onOpenDashboard }: { onOpenDashboard?: (appId: string) => v
               })()}
             </div>
 
-            <div className="bg-slate-50 p-6 rounded-2xl border">
-              <h4 className="font-bold text-[#071B3A] text-sm mb-1">Admin Remarks</h4>
-              <p className="text-slate-600 text-sm">{appResult.adminRemarks}</p>
+            <div className="bg-slate-50 p-6 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h4 className="font-bold text-[#071B3A] text-sm mb-1">Admin Remarks</h4>
+                <p className="text-slate-600 text-sm">{appResult.adminRemarks}</p>
+              </div>
+              {navigateTo && (
+                <button
+                  type="button"
+                  onClick={() => navigateTo('documents')}
+                  className="bg-white border border-blue-200 hover:bg-blue-50 text-[#0757D5] font-bold px-4 py-2.5 rounded-xl text-xs transition shrink-0">
+                  Upload / Add Documents ({appResult.documentsCount || 0})
+                </button>
+              )}
             </div>
 
             {onOpenDashboard && (
@@ -2693,21 +2906,37 @@ function TrackPage({ onOpenDashboard }: { onOpenDashboard?: (appId: string) => v
 function UserDashboardPage({
   initialQuery,
   navigateTo,
-  onProfileLoaded
+  onProfileLoaded,
+  customerSession,
+  onCustomerAuthSuccess,
+  onCustomerLogout
 }: {
   initialQuery?: string;
   navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void;
   onProfileLoaded?: (id: string) => void;
+  customerSession: { token: string; user: { id: string; email: string; fullName?: string } } | null;
+  onCustomerAuthSuccess: (session: { token: string; user: { id: string; email: string; fullName?: string } }) => void;
+  onCustomerLogout: () => void;
 }) {
   const [lookupInput, setLookupInput] = useState(initialQuery || '');
   const [profile, setProfile] = useState<any>(null);
+  const [userApplications, setUserApplications] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [actionMsg, setActionMsg] = useState('');
   const [generatingLink, setGeneratingLink] = useState(false);
   const [referralLinkGenerated, setReferralLinkGenerated] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedVoucherId, setCopiedVoucherId] = useState<string | null>(null);
   const [redeemingCode, setRedeemingCode] = useState<string | null>(null);
+  const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
+
+  // Customer Auth States
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [authFullName, setAuthFullName] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authLoading, setAuthLoading] = useState(false);
 
   const loadProfile = async (queryStr: string) => {
     const trimmed = queryStr.trim();
@@ -2740,6 +2969,76 @@ function UserDashboardPage({
     }
   }, [initialQuery]);
 
+  useEffect(() => {
+    if (!customerSession?.token) {
+      setUserApplications([]);
+      return;
+    }
+    fetch('/api/auth/me', {
+      headers: { Authorization: `Bearer ${customerSession.token}` }
+    })
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (data && Array.isArray(data.applications)) {
+          setUserApplications(data.applications);
+          if (!initialQuery && data.applications.length > 0 && !profile) {
+            setProfile(data.applications[0]);
+            setReferralLinkGenerated(Boolean(data.applications[0].referralCode));
+            if (onProfileLoaded && data.applications[0].id) {
+              onProfileLoaded(data.applications[0].id);
+            }
+          }
+        }
+      })
+      .catch(() => {});
+  }, [customerSession?.token]);
+
+  const handleCustomerAuth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthLoading(true);
+    setErrorMsg('');
+    setActionMsg('');
+    try {
+      const endpoint = authMode === 'signup' ? '/api/auth/signup' : '/api/auth/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: authEmail,
+          password: authPassword,
+          fullName: authFullName
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Authentication failed.');
+        return;
+      }
+      if (data.token && data.user) {
+        onCustomerAuthSuccess({ token: data.token, user: data.user });
+        setAuthPassword('');
+        const apps = Array.isArray(data.applications) ? data.applications : [];
+        setUserApplications(apps);
+        if (apps.length > 0) {
+          setProfile(apps[0]);
+          setReferralLinkGenerated(Boolean(apps[0].referralCode));
+          if (onProfileLoaded && apps[0].id) onProfileLoaded(apps[0].id);
+        }
+        setActionMsg(
+          authMode === 'signup'
+            ? `Account created & signed in as ${data.user.email}!`
+            : `Welcome back, ${data.user.fullName || data.user.email}!`
+        );
+      } else if (data.error) {
+        setActionMsg(data.error);
+      }
+    } catch {
+      setErrorMsg('Network error during authentication.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleGenerateReferralLink = async (regenerate = false) => {
     if (!profile?.id) return;
     setGeneratingLink(true);
@@ -2754,6 +3053,7 @@ function UserDashboardPage({
       if (res.ok) {
         setProfile(data);
         setReferralLinkGenerated(true);
+        setLeaderboardRefresh(prev => prev + 1);
         setActionMsg(regenerate ? 'Generated a brand-new unique referral link!' : 'Your unique referral link is ready to share!');
       }
     } catch {
@@ -2802,7 +3102,7 @@ function UserDashboardPage({
           </span>
           <h1 className="text-3xl font-black">User Dashboard, Loyalty Points & Refer a Friend</h1>
           <p className="text-cyan-100 text-sm max-w-2xl">
-            View your LED TV subsidy status, check your Sainex Loyalty Points wallet, redeem discounts, and generate your unique referral link to earn +500 Bonus Points per friend.
+            Sign in with your customer account or look up by Application ID to view your subsidy status, Sainex Loyalty Points wallet, and Refer a Friend bonus link.
           </p>
         </div>
 
@@ -2831,6 +3131,52 @@ function UserDashboardPage({
         </form>
       </div>
 
+      {customerSession && (
+        <div className="bg-white border border-blue-200 px-6 py-4 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0757D5] flex items-center justify-center font-black">
+              {(customerSession.user.fullName || customerSession.user.email)[0]?.toUpperCase()}
+            </div>
+            <div>
+              <div className="text-sm font-black text-[#071B3A]">
+                {customerSession.user.fullName || 'Sainex Customer'}
+              </div>
+              <div className="text-xs font-semibold text-slate-500">
+                Signed in as {customerSession.user.email}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {userApplications.length > 1 && userApplications.map(appItem => (
+              <button
+                key={appItem.id}
+                onClick={() => {
+                  setProfile(appItem);
+                  setReferralLinkGenerated(Boolean(appItem.referralCode));
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                  profile?.id === appItem.id
+                    ? 'bg-[#0757D5] text-white border-[#0757D5]'
+                    : 'bg-slate-50 text-[#071B3A] border-slate-200 hover:bg-blue-50'
+                }`}>
+                {appItem.id}
+              </button>
+            ))}
+            <button
+              onClick={() => {
+                setProfile(null);
+                onCustomerLogout();
+                setActionMsg('Signed out successfully.');
+              }}
+              className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-slate-100 hover:bg-red-50 hover:text-red-700 text-slate-700 font-bold text-xs transition">
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Sign Out</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {errorMsg && (
         <div className="bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl text-sm font-bold">
           {errorMsg}
@@ -2845,56 +3191,276 @@ function UserDashboardPage({
       )}
 
       {!profile ? (
-        <div className="bg-white p-10 rounded-3xl shadow-lg border border-blue-100 text-center space-y-5">
-          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0757D5] flex items-center justify-center mx-auto">
-            <Users className="w-8 h-8" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {!customerSession && (
+            <div className="bg-white p-8 rounded-3xl shadow-lg border border-blue-100 space-y-5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-black text-[#071B3A] flex items-center space-x-2">
+                  {authMode === 'login' ? <LogIn className="w-5 h-5 text-[#0757D5]" /> : <UserPlus className="w-5 h-5 text-[#0757D5]" />}
+                  <span>{authMode === 'login' ? 'Customer Sign In' : 'Create Customer Account'}</span>
+                </h2>
+                <div className="flex bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode('login'); setErrorMsg(''); }}
+                    className={`px-3 py-1.5 rounded-lg transition ${authMode === 'login' ? 'bg-white text-[#0757D5] shadow-sm' : 'text-slate-600'}`}>
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setAuthMode('signup'); setErrorMsg(''); }}
+                    className={`px-3 py-1.5 rounded-lg transition ${authMode === 'signup' ? 'bg-white text-[#0757D5] shadow-sm' : 'text-slate-600'}`}>
+                    Sign Up
+                  </button>
+                </div>
+              </div>
+
+              <form onSubmit={handleCustomerAuth} className="space-y-4">
+                {authMode === 'signup' && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Full Name</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Enter your full name"
+                      value={authFullName}
+                      onChange={e => setAuthFullName(e.target.value)}
+                      className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm font-semibold text-[#071B3A] focus:outline-none focus:border-[#0757D5]"
+                    />
+                  </div>
+                )}
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Email Address</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="you@example.com"
+                    value={authEmail}
+                    onChange={e => setAuthEmail(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm font-semibold text-[#071B3A] focus:outline-none focus:border-[#0757D5]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 uppercase mb-1">Password</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    placeholder="Minimum 6 characters"
+                    value={authPassword}
+                    onChange={e => setAuthPassword(e.target.value)}
+                    className="w-full px-4 py-3 rounded-xl border border-slate-200 text-sm font-semibold text-[#071B3A] focus:outline-none focus:border-[#0757D5]"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow transition text-sm flex items-center justify-center space-x-2">
+                  {authLoading && <RefreshCw className="w-4 h-4 animate-spin" />}
+                  <span>{authMode === 'login' ? 'Sign In to Dashboard' : 'Create Account & Continue'}</span>
+                </button>
+              </form>
+            </div>
+          )}
+
+          <div className={`bg-white p-8 sm:p-10 rounded-3xl shadow-lg border border-blue-100 text-center flex flex-col justify-center space-y-5 ${customerSession ? 'lg:col-span-2' : ''}`}>
+            <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0757D5] flex items-center justify-center mx-auto">
+              <Users className="w-8 h-8" />
+            </div>
+            <div className="max-w-lg mx-auto space-y-2">
+              <h2 className="text-2xl font-black text-[#071B3A]">
+                {customerSession ? 'No Subsidy Application Linked Yet' : 'Access Your Applicant Dashboard'}
+              </h2>
+              <p className="text-sm text-slate-600">
+                {customerSession
+                  ? `We checked applications under ${customerSession.user.email}. Submit your first LED TV subsidy application or search by Application ID / Mobile above.`
+                  : 'Enter your Application ID (e.g. APP2025...), registered mobile number, or email above to access your Loyalty Wallet and generate your Refer-a-Friend link.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <button
+                onClick={() => navigateTo('apply')}
+                className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-xl shadow transition text-sm">
+                New Application (Earn Instant Points)
+              </button>
+            </div>
           </div>
-          <div className="max-w-lg mx-auto space-y-2">
-            <h2 className="text-2xl font-black text-[#071B3A]">Access Your Applicant Dashboard</h2>
-            <p className="text-sm text-slate-600">
-              Enter your Application ID (e.g. APP2025...), registered mobile number, or email above to access your Loyalty Wallet and generate your Refer-a-Friend link.
-            </p>
-          </div>
-          <div className="flex flex-wrap justify-center gap-3 pt-2">
-            <button
-              onClick={() => navigateTo('apply')}
-              className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-xl shadow transition text-sm">
-              New Application (Earn Instant Points)
-            </button>
+          <div className="lg:col-span-2">
+            <ReferralLeaderboard
+              refreshTrigger={leaderboardRefresh}
+              onNavigateApply={() => navigateTo('apply')}
+              onApplyDistrictOffer={(offer) =>
+                navigateTo('apply', {
+                  model: offer.name,
+                  offer: `${offer.localOffer} (${offer.discount} + ${offer.subsidyPercent}% Subsidy)`,
+                  subsidyPercent: offer.subsidyPercent,
+                  subsidyMonths: offer.defaultMonths,
+                  tvPrice: offer.price,
+                  district: offer.district,
+                  state: offer.state,
+                })
+              }
+            />
           </div>
         </div>
       ) : (
         <div className="space-y-8">
           {/* Top Metrics Row */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="bg-white p-6 rounded-3xl shadow-md border border-blue-100 space-y-2">
-              <span className="text-xs font-bold uppercase text-slate-400">Applicant & Model</span>
-              <h3 className="text-xl font-black text-[#071B3A]">{profile.fullName}</h3>
-              <p className="text-xs font-bold text-[#0757D5]">{profile.id} • {profile.status}</p>
-              <p className="text-xs text-slate-600">{profile.tvModel}</p>
-            </div>
+          {(() => {
+            const totalPts = Number(profile.totalPoints) || 0;
+            const tierName =
+              profile.tierInfo?.name ||
+              (totalPts >= 3500 ? 'Platinum' : totalPts >= 2000 ? 'Gold' : totalPts >= 1000 ? 'Silver' : 'Bronze');
+            const tierMeta: Record<string, { badgeCls: string; cardAccent: string; range: string; desc: string }> = {
+              Bronze: {
+                badgeCls: 'bg-amber-700 text-amber-50 border border-amber-400/60',
+                cardAccent: 'from-amber-800 via-amber-700 to-orange-700',
+                range: '0 – 999 pts',
+                desc: 'Starter Rewards Tier — Earn points from your TV purchase, subsidy bonus & friend referrals.'
+              },
+              Silver: {
+                badgeCls: 'bg-slate-100 text-slate-900 border border-slate-300',
+                cardAccent: 'from-slate-600 via-slate-700 to-slate-800',
+                range: '1,000 – 1,999 pts',
+                desc: 'Active Rewards Tier — Unlocks ₹500 OFF discount vouchers & fast-track KYC verification.'
+              },
+              Gold: {
+                badgeCls: 'bg-amber-300 text-amber-950 border border-yellow-200',
+                cardAccent: 'from-amber-500 via-yellow-500 to-amber-600',
+                range: '2,000 – 3,499 pts',
+                desc: 'VIP Savings Tier — Unlocks ₹1,500 OFF mega vouchers, priority delivery & bonus exchange perks.'
+              },
+              Platinum: {
+                badgeCls: 'bg-cyan-200 text-[#071B3A] border border-white',
+                cardAccent: 'from-[#071B3A] via-[#0757D5] to-cyan-600',
+                range: '3,500+ pts',
+                desc: 'Elite Factory Ambassador — Maximum rewards priority, VIP warranty support & mega vouchers.'
+              }
+            };
+            const activeMeta = tierMeta[tierName] || tierMeta.Bronze;
+            const tierDesc = profile.tierInfo?.description || activeMeta.desc;
+            const nextTierName = profile.tierInfo?.nextTierName ?? (tierName === 'Bronze' ? 'Silver' : tierName === 'Silver' ? 'Gold' : tierName === 'Gold' ? 'Platinum' : null);
+            const nextTierPts = profile.tierInfo?.nextTierPoints ?? (tierName === 'Bronze' ? 1000 : tierName === 'Silver' ? 2000 : tierName === 'Gold' ? 3500 : null);
+            const pointsToNext = nextTierPts !== null ? Math.max(0, nextTierPts - totalPts) : 0;
+            const tierFloor = tierName === 'Platinum' ? 3500 : tierName === 'Gold' ? 2000 : tierName === 'Silver' ? 1000 : 0;
+            const progressPct = nextTierPts
+              ? Math.min(100, Math.max(6, Math.round(((totalPts - tierFloor) / (nextTierPts - tierFloor)) * 100)))
+              : 100;
 
-            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-3xl shadow-md space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase text-emerald-100">Available Loyalty Points</span>
-                <span className="bg-white/20 text-white text-[11px] font-black px-2.5 py-0.5 rounded-full">
-                  {profile.tier}
-                </span>
-              </div>
-              <div className="text-4xl font-black">{(profile.availablePoints ?? profile.totalPoints).toLocaleString()} pts</div>
-              <p className="text-xs text-emerald-100">
-                Total Earned: {profile.totalPoints.toLocaleString()} pts • Redeemed: {(profile.redeemedPoints || 0).toLocaleString()} pts
-              </p>
-            </div>
+            const allTiers = [
+              { key: 'Bronze', threshold: '0 – 999 pts', summary: 'Welcome bonus + ₹100 OFF vouchers' },
+              { key: 'Silver', threshold: '1,000 – 1,999 pts', summary: '₹500 OFF vouchers + fast-track KYC' },
+              { key: 'Gold', threshold: '2,000 – 3,499 pts', summary: '₹1,500 OFF vouchers + priority dispatch' },
+              { key: 'Platinum', threshold: '3,500+ pts', summary: 'Elite Ambassador + VIP warranty & payouts' }
+            ];
 
-            <div className="bg-gradient-to-br from-amber-400 to-orange-500 text-[#071B3A] p-6 rounded-3xl shadow-md space-y-2">
-              <span className="text-xs font-black uppercase tracking-wider">Referral Rewards Earned</span>
-              <div className="text-4xl font-black">+{profile.referralBonusPoints || 0} pts</div>
-              <p className="text-xs font-bold">
-                {profile.referralsCount || 0} Friend(s) Referred • +500 pts per referral
-              </p>
-            </div>
-          </div>
+            return (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="bg-white p-6 rounded-3xl shadow-md border border-blue-100 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase text-slate-400">Applicant & Model</span>
+                      <span className={`text-[11px] font-black px-2.5 py-0.5 rounded-full inline-flex items-center space-x-1 ${activeMeta.badgeCls}`}>
+                        <Award className="w-3 h-3" />
+                        <span>{tierName}</span>
+                      </span>
+                    </div>
+                    <h3 className="text-xl font-black text-[#071B3A]">{profile.fullName}</h3>
+                    <p className="text-xs font-bold text-[#0757D5]">{profile.id} • {profile.status}</p>
+                    <p className="text-xs text-slate-600">{profile.tvModel}</p>
+                  </div>
+
+                  <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-3xl shadow-md space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold uppercase text-emerald-100">Available Loyalty Points</span>
+                      <span className={`text-[11px] font-black px-3 py-1 rounded-full inline-flex items-center space-x-1 shadow-sm ${activeMeta.badgeCls}`}>
+                        <Star className="w-3 h-3 fill-current" />
+                        <span>{tierName} Badge</span>
+                      </span>
+                    </div>
+                    <div className="text-4xl font-black">{(profile.availablePoints ?? profile.totalPoints).toLocaleString()} pts</div>
+                    <p className="text-xs text-emerald-100">
+                      Total Earned: {totalPts.toLocaleString()} pts • Redeemed: {(profile.redeemedPoints || 0).toLocaleString()} pts
+                    </p>
+                  </div>
+
+                  <div className="bg-gradient-to-br from-amber-400 to-orange-500 text-[#071B3A] p-6 rounded-3xl shadow-md space-y-2">
+                    <span className="text-xs font-black uppercase tracking-wider">Referral Rewards Earned</span>
+                    <div className="text-4xl font-black">+{profile.referralBonusPoints || 0} pts</div>
+                    <p className="text-xs font-bold">
+                      {profile.referralsCount || 0} Friend(s) Referred • +500 pts per referral
+                    </p>
+                  </div>
+                </div>
+
+                {/* DESCRIPTIVE LOYALTY TIER BADGES & THRESHOLD PROGRESS */}
+                <div className="bg-white p-6 sm:p-8 rounded-3xl shadow-lg border border-blue-100 space-y-6">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center space-x-4">
+                      <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${activeMeta.cardAccent} text-white flex items-center justify-center shrink-0 shadow-md`}>
+                        <Award className="w-7 h-7" />
+                      </div>
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`text-xs font-black px-3 py-1 rounded-full inline-flex items-center space-x-1 ${activeMeta.badgeCls}`}>
+                            <Star className="w-3.5 h-3.5 fill-current" />
+                            <span>{tierName} Member ({activeMeta.range})</span>
+                          </span>
+                          {nextTierName && (
+                            <span className="text-xs font-bold text-[#0757D5]">
+                              {pointsToNext.toLocaleString()} pts to {nextTierName}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm text-slate-600 font-medium">{tierDesc}</p>
+                      </div>
+                    </div>
+
+                    <div className="w-full lg:w-72 space-y-1.5 shrink-0">
+                      <div className="flex justify-between text-xs font-bold text-[#071B3A]">
+                        <span>{tierName}</span>
+                        <span>{nextTierName ? `${totalPts.toLocaleString()} / ${nextTierPts?.toLocaleString()} pts` : 'Max Tier Unlocked'}</span>
+                      </div>
+                      <div className="w-full h-3 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#0757D5] to-emerald-500 rounded-full transition-all duration-500"
+                          style={{ width: `${progressPct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    {allTiers.map(t => {
+                      const isCurrent = t.key === tierName;
+                      const meta = tierMeta[t.key];
+                      return (
+                        <div
+                          key={t.key}
+                          className={`p-4 rounded-2xl border transition space-y-2 ${
+                            isCurrent
+                              ? 'bg-blue-50/70 border-[#0757D5] ring-2 ring-blue-200 shadow-sm'
+                              : 'bg-slate-50 border-slate-200'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`text-xs font-black px-2.5 py-0.5 rounded-full ${meta.badgeCls}`}>
+                              {t.key}
+                            </span>
+                            {isCurrent && (
+                              <span className="text-[10px] font-black uppercase text-[#0757D5]">Active Badge</span>
+                            )}
+                          </div>
+                          <div className="text-xs font-black text-[#071B3A]">{t.threshold}</div>
+                          <p className="text-xs text-slate-600 leading-relaxed">{t.summary}</p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            );
+          })()}
 
           {/* REFER A FRIEND SECTION */}
           <div className="bg-white p-8 rounded-3xl shadow-xl border-2 border-blue-200 space-y-6">
@@ -2941,8 +3507,9 @@ function UserDashboardPage({
                     className="flex-grow px-4 py-3.5 rounded-xl border border-blue-200 bg-white font-mono text-xs sm:text-sm font-bold text-[#071B3A]"
                   />
                   <button
-                    onClick={() => {
-                      navigator.clipboard?.writeText(uniqueReferralUrl);
+                    type="button"
+                    onClick={async () => {
+                      await copyTextSafe(uniqueReferralUrl);
                       setCopiedLink(true);
                       setTimeout(() => setCopiedLink(false), 2500);
                     }}
@@ -2950,17 +3517,26 @@ function UserDashboardPage({
                     {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
                     <span>{copiedLink ? 'Copied Link!' : 'Copy Referral Link'}</span>
                   </button>
-                  <button
-                    onClick={() => {
-                      const msg = encodeURIComponent(
-                        `Hey! Use my Sainex LED TV referral link (${profile.referralCode}) to claim 50%–80% monthly subsidy on 108+ LED TVs and get +250 Welcome Loyalty Points! Apply here: ${uniqueReferralUrl}`
-                      );
-                      window.open(`https://api.whatsapp.com/send?text=${msg}`, '_blank');
-                    }}
+                  <a
+                    href={`https://api.whatsapp.com/send?text=${encodeURIComponent(
+                      `Hey! Use my Sainex LED TV referral link (${profile.referralCode}) to claim 50%–80% monthly subsidy on 108+ LED TVs and get +250 Welcome Loyalty Points! Apply here: ${uniqueReferralUrl}`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2 text-xs sm:text-sm shrink-0">
                     <MessageCircle className="w-4 h-4" />
-                    <span>Share on WhatsApp</span>
-                  </button>
+                    <span>WhatsApp</span>
+                  </a>
+                  <a
+                    href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(uniqueReferralUrl)}&quote=${encodeURIComponent(
+                      `Use my Sainex LED TV referral code (${profile.referralCode}) to claim 50%–80% monthly subsidy & +250 Welcome Loyalty Points!`
+                    )}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-blue-600 hover:bg-blue-700 text-white font-bold px-5 py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2 text-xs sm:text-sm shrink-0">
+                    <Share2 className="w-4 h-4" />
+                    <span>Facebook</span>
+                  </a>
                 </div>
               </div>
             )}
@@ -3056,15 +3632,46 @@ function UserDashboardPage({
                 <div className="pt-3 border-t border-slate-100 space-y-2">
                   <span className="text-xs font-black uppercase text-emerald-700 block">Your Active Redeemed Vouchers</span>
                   {profile.redeemedCoupons.map((v: any, idx: number) => (
-                    <div key={idx} className="bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl flex justify-between text-xs font-bold text-emerald-900">
+                    <div key={idx} className="bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl flex items-center justify-between gap-2 text-xs font-bold text-emerald-900">
                       <span>{v.discount} ({v.voucherId})</span>
-                      <span>-{v.pointsUsed} pts</span>
+                      <div className="flex items-center space-x-2">
+                        <span>-{v.pointsUsed} pts</span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await copyTextSafe(v.voucherId);
+                            setCopiedVoucherId(v.voucherId);
+                            setTimeout(() => setCopiedVoucherId(null), 2000);
+                          }}
+                          className="bg-white border border-emerald-300 hover:bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-lg text-[11px] font-bold transition">
+                          {copiedVoucherId === v.voucherId ? 'Copied!' : 'Copy'}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               )}
             </div>
           </div>
+
+          <ReferralLeaderboard
+            currentReferralCode={profile.referralCode}
+            userDistrict={profile.district}
+            userState={profile.state}
+            refreshTrigger={leaderboardRefresh}
+            onNavigateApply={() => navigateTo('apply')}
+            onApplyDistrictOffer={(offer) =>
+              navigateTo('apply', {
+                model: offer.name,
+                offer: `${offer.localOffer} (${offer.discount} + ${offer.subsidyPercent}% Subsidy)`,
+                subsidyPercent: offer.subsidyPercent,
+                subsidyMonths: offer.defaultMonths,
+                tvPrice: offer.price,
+                district: offer.district,
+                state: offer.state,
+              })
+            }
+          />
         </div>
       )}
     </div>
@@ -3077,32 +3684,70 @@ function UserDashboardPage({
 function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLiveChat?: () => void }) {
   const [form, setForm] = useState({ name: '', email: '', mobile: '', message: '' });
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [contactError, setContactError] = useState('');
 
   const [feedbackForm, setFeedbackForm] = useState({ name: '', rating: '5', feedback: '' });
   const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackSending, setFeedbackSending] = useState(false);
+  const [feedbackError, setFeedbackError] = useState('');
+  const [copiedPortalLink, setCopiedPortalLink] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    fetch('/api/contact', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form)
-    }).then(() => setSent(true)).catch(() => setSent(true));
+    setSending(true);
+    setContactError('');
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(form)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setContactError(data.error || 'Could not send message. Please check all fields.');
+        return;
+      }
+      setSent(true);
+      setForm({ name: '', email: '', mobile: '', message: '' });
+    } catch {
+      setContactError('Network error sending message. Please try again.');
+    } finally {
+      setSending(false);
+    }
   };
 
-  const handleFeedbackSubmit = (e: React.FormEvent) => {
+  const handleFeedbackSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    fetch('/api/contact', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: feedbackForm.name,
-        email: 'feedback@sainexcustomer.in',
-        mobile: '',
-        message: `[Rating: ${feedbackForm.rating}/5 Stars] Feedback: ${feedbackForm.feedback}`
-      })
-    }).then(() => setFeedbackSent(true)).catch(() => setFeedbackSent(true));
+    setFeedbackSending(true);
+    setFeedbackError('');
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: feedbackForm.name,
+          email: 'feedback@sainexcustomer.in',
+          mobile: '',
+          message: `[Rating: ${feedbackForm.rating}/5 Stars] Feedback: ${feedbackForm.feedback}`
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setFeedbackError(data.error || 'Could not submit feedback.');
+        return;
+      }
+      setFeedbackSent(true);
+      setFeedbackForm({ name: '', rating: '5', feedback: '' });
+    } catch {
+      setFeedbackError('Network error submitting feedback. Please try again.');
+    } finally {
+      setFeedbackSending(false);
+    }
   };
+
+  const portalShareUrl = window.location.href;
+  const portalShareText = 'Check out Sainex LED TV Manufacturing Point — Get 50%–80% monthly subsidy (8–12 months) on 108+ LED TVs (24" to 85") with exchange bonuses & instant cashback!';
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
@@ -3115,11 +3760,22 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
         <div className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100 space-y-8">
           <h2 className="text-2xl font-black text-[#071B3A]">Send Us a Message</h2>
           {sent ? (
-            <div className="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-emerald-800 font-bold">
-              Thank you! Your message has been sent to our support desk.
+            <div className="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-emerald-800 font-bold space-y-4">
+              <p>Thank you! Your message has been sent to our support desk.</p>
+              <button
+                type="button"
+                onClick={() => setSent(false)}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition">
+                Send Another Message
+              </button>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-6">
+              {contactError && (
+                <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-xs font-bold">
+                  {contactError}
+                </div>
+              )}
               <div>
                 <label className="block text-sm font-bold text-[#071B3A] mb-2">Your Name *</label>
                 <input
@@ -3163,8 +3819,9 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
               </div>
               <button
                 type="submit"
-                className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow transition">
-                Send Message
+                disabled={sending}
+                className="w-full bg-[#0757D5] hover:bg-blue-700 disabled:opacity-60 text-white font-bold py-4 rounded-xl shadow transition">
+                {sending ? 'Sending Message...' : 'Send Message'}
               </button>
             </form>
           )}
@@ -3174,20 +3831,20 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
           <div className="bg-white p-8 rounded-3xl shadow-xl border border-blue-100 space-y-6">
             <h3 className="text-xl font-black text-[#071B3A]">Helpline & Information</h3>
             <div className="space-y-4 text-sm text-slate-700">
-              <div className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50">
+              <a href={`tel:${siteConfig.contactPhone}`} className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50 hover:bg-blue-100 transition">
                 <Phone className="w-6 h-6 text-[#0757D5]" />
                 <div>
                   <span className="block text-xs text-slate-500 font-bold uppercase">Toll Free Helpline</span>
                   <span className="font-black text-lg text-[#071B3A]">{siteConfig.contactPhone}</span>
                 </div>
-              </div>
-              <div className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50">
+              </a>
+              <a href={`mailto:${siteConfig.contactEmail}`} className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50 hover:bg-blue-100 transition">
                 <Mail className="w-6 h-6 text-[#0757D5]" />
                 <div>
                   <span className="block text-xs text-slate-500 font-bold uppercase">Support Email</span>
                   <span className="font-black text-[#071B3A]">{siteConfig.contactEmail}</span>
                 </div>
-              </div>
+              </a>
               <div className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50">
                 <MapPin className="w-6 h-6 text-[#0757D5]" />
                 <div>
@@ -3208,6 +3865,7 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
               Launch our 24×7 AI Assistant live chat widget for instant answers on LED TVs, 50%–80% monthly subsidies, document uploads, and application tracking.
             </p>
             <button
+              type="button"
               onClick={() => {
                 if (onOpenLiveChat) onOpenLiveChat();
               }}
@@ -3251,40 +3909,40 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
               Help others claim up to 50%–80% monthly subsidy on 108+ LED TVs from Sainex LED TV Manufacturing Point, Pune.
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <button
-                onClick={() => {
-                  const text = encodeURIComponent("Check out Sainex LED TV Manufacturing Point — Get 50%–80% monthly subsidy (8–12 months) on 108+ LED TVs (24\" to 85\") with exchange bonuses & instant cashback!");
-                  window.open(`https://api.whatsapp.com/send?text=${text}%20${encodeURIComponent(window.location.href)}`, '_blank');
-                }}
+              <a
+                href={`https://api.whatsapp.com/send?text=${encodeURIComponent(`${portalShareText} ${portalShareUrl}`)}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
                 <MessageCircle className="w-5 h-5" />
                 <span>WhatsApp</span>
-              </button>
-              <button
-                onClick={() => {
-                  window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`, '_blank');
-                }}
+              </a>
+              <a
+                href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(portalShareUrl)}&quote=${encodeURIComponent(portalShareText)}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-blue-600 hover:bg-blue-700 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
                 <Share2 className="w-5 h-5" />
                 <span>Facebook</span>
-              </button>
-              <button
-                onClick={() => {
-                  const text = encodeURIComponent("Claim 50%–80% monthly subsidy on 108+ LED TVs at Sainex LED TV Manufacturing Point!");
-                  window.open(`https://twitter.com/intent/tweet?text=${text}&url=${encodeURIComponent(window.location.href)}`, '_blank');
-                }}
+              </a>
+              <a
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent('Claim 50%–80% monthly subsidy on 108+ LED TVs at Sainex LED TV Manufacturing Point!')}&url=${encodeURIComponent(portalShareUrl)}`}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="bg-sky-500 hover:bg-sky-600 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
                 <ArrowRight className="w-5 h-5" />
                 <span>Twitter / X</span>
-              </button>
+              </a>
               <button
-                onClick={() => {
-                  navigator.clipboard.writeText(window.location.href);
-                  alert("Portal link copied to clipboard successfully!");
+                type="button"
+                onClick={async () => {
+                  await copyTextSafe(portalShareUrl);
+                  setCopiedPortalLink(true);
+                  setTimeout(() => setCopiedPortalLink(false), 2500);
                 }}
                 className="bg-slate-800 hover:bg-slate-900 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
-                <Check className="w-5 h-5" />
-                <span>Copy Link</span>
+                {copiedPortalLink ? <Check className="w-5 h-5 text-emerald-400" /> : <Copy className="w-5 h-5" />}
+                <span>{copiedPortalLink ? 'Copied!' : 'Copy Link'}</span>
               </button>
             </div>
           </div>
@@ -3304,11 +3962,22 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
         </div>
 
         {feedbackSent ? (
-          <div className="bg-emerald-600 text-white p-6 rounded-2xl font-bold text-center">
-            Thank you! Your feedback has been received and logged in our quality assurance system.
+          <div className="bg-emerald-600 text-white p-6 rounded-2xl font-bold text-center space-y-4">
+            <p>Thank you! Your feedback has been received and logged in our quality assurance system.</p>
+            <button
+              type="button"
+              onClick={() => setFeedbackSent(false)}
+              className="bg-white text-emerald-800 hover:bg-emerald-50 text-xs font-black px-5 py-2.5 rounded-xl transition">
+              Submit Another Feedback
+            </button>
           </div>
         ) : (
           <form onSubmit={handleFeedbackSubmit} className="space-y-6 bg-white/10 backdrop-blur-md p-6 lg:p-8 rounded-2xl border border-white/20">
+            {feedbackError && (
+              <div className="bg-red-500/20 border border-red-300/40 text-red-100 px-4 py-3 rounded-xl text-xs font-bold">
+                {feedbackError}
+              </div>
+            )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-cyan-200 mb-2">Your Name *</label>
@@ -3348,8 +4017,9 @@ function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLi
             </div>
             <button
               type="submit"
-              className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-8 py-4 rounded-xl shadow-lg transition text-base">
-              Submit Customer Feedback
+              disabled={feedbackSending}
+              className="bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-[#071B3A] font-black px-8 py-4 rounded-xl shadow-lg transition text-base">
+              {feedbackSending ? 'Submitting...' : 'Submit Customer Feedback'}
             </button>
           </form>
         )}

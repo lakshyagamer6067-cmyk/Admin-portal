@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, Send, Sparkles, RotateCcw, ArrowRight, Bot, AlertCircle } from 'lucide-react';
+import { X, Send, Sparkles, RotateCcw, ArrowRight, AlertCircle } from 'lucide-react';
 
 interface ChatMessage {
   id: string;
@@ -131,8 +131,12 @@ export default function AiAssistantWidget({ brandName, currentRoute, onNavigate,
     ]);
   };
 
+  const whatsappUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(
+    `Hello ${brandName} (Pune, Maharashtra), I would like information about your LED TV models and 50%–80% monthly subsidy.`
+  )}`;
+
   return (
-    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
+    <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end gap-3">
       <AnimatePresence>
         {isOpen && (
           <motion.div
@@ -140,7 +144,7 @@ export default function AiAssistantWidget({ brandName, currentRoute, onNavigate,
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 24, scale: 0.92 }}
             transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-            className="mb-3 w-[calc(100vw-2rem)] sm:w-[390px] h-[540px] max-h-[80vh] bg-white rounded-3xl shadow-2xl border border-blue-200 flex flex-col overflow-hidden"
+            className="w-[calc(100vw-2rem)] sm:w-[390px] h-[540px] max-h-[calc(100vh-11rem)] bg-white rounded-3xl shadow-2xl border border-blue-200 flex flex-col overflow-hidden"
           >
             {/* Header */}
             <div className="bg-gradient-to-r from-[#071B3A] via-[#0757D5] to-[#00A6E8] text-white p-4 flex items-center justify-between shrink-0">
@@ -296,43 +300,72 @@ export default function AiAssistantWidget({ brandName, currentRoute, onNavigate,
         )}
       </AnimatePresence>
 
-      {/* Animated Floating Bottom-Right Launcher */}
+      {/* Floating Circular WhatsApp Button (Above AI Assistant) */}
+      <motion.a
+        href={whatsappUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        initial={{ scale: 0.9, opacity: 0 }}
+        animate={{ scale: 1, opacity: 1 }}
+        whileHover={{ scale: 1.08 }}
+        whileTap={{ scale: 0.94 }}
+        title="Chat on WhatsApp"
+        aria-label="Chat on WhatsApp"
+        className="group relative w-14 h-14 rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white shadow-2xl border-2 border-white/90 flex items-center justify-center cursor-pointer transition-colors"
+      >
+        <motion.span
+          animate={{ scale: [1, 1.25, 1], opacity: [0.55, 0, 0.55] }}
+          transition={{ repeat: Infinity, duration: 2.6 }}
+          className="absolute -inset-1 rounded-full bg-[#25D366]/45 -z-10"
+        />
+        <svg
+          viewBox="0 0 32 32"
+          className="w-7 h-7 fill-current"
+          aria-hidden="true"
+        >
+          <path d="M16.004 3.2c-7.06 0-12.8 5.74-12.8 12.8 0 2.25.59 4.45 1.71 6.39L3.1 28.8l6.58-1.73A12.75 12.75 0 0 0 16 28.8c7.06 0 12.8-5.74 12.8-12.8S23.064 3.2 16.004 3.2zm0 23.43a10.6 10.6 0 0 1-5.41-1.48l-.39-.23-3.9 1.02 1.04-3.8-.25-.4a10.6 10.6 0 0 1-1.63-5.64c0-5.86 4.77-10.63 10.63-10.63 5.86 0 10.63 4.77 10.63 10.63 0 5.86-4.77 10.63-10.63 10.63zm5.83-7.96c-.32-.16-1.89-.93-2.18-1.04-.29-.11-.5-.16-.72.16-.21.32-.82 1.04-1.01 1.25-.19.21-.37.24-.69.08-.32-.16-1.35-.5-2.57-1.59-.95-.85-1.59-1.89-1.78-2.21-.19-.32-.02-.49.14-.65.14-.14.32-.37.48-.56.16-.19.21-.32.32-.53.11-.21.05-.4-.03-.56-.08-.16-.72-1.73-.99-2.37-.26-.62-.52-.54-.72-.55h-.61c-.21 0-.56.08-.85.4-.29.32-1.12 1.09-1.12 2.66s1.15 3.09 1.31 3.3c.16.21 2.26 3.45 5.47 4.84.76.33 1.36.53 1.82.68.77.24 1.46.21 2.01.13.61-.09 1.89-.77 2.16-1.52.27-.75.27-1.39.19-1.52-.08-.13-.29-.21-.61-.37z" />
+        </svg>
+        <span className="pointer-events-none hidden sm:block opacity-0 group-hover:opacity-100 transition-opacity absolute right-16 bg-[#071B3A] text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg whitespace-nowrap">
+          WhatsApp Support
+        </span>
+      </motion.a>
+
+      {/* Circular Floating Bottom-Right AI Assistant Launcher */}
       <motion.button
         onClick={() => setIsOpen(prev => !prev)}
         initial={{ scale: 0.9, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        whileHover={{ scale: 1.06 }}
-        whileTap={{ scale: 0.95 }}
-        className="group relative flex items-center space-x-3 bg-gradient-to-r from-[#071B3A] via-[#0757D5] to-[#00A6E8] text-white pl-2 pr-4 py-2 rounded-full shadow-2xl border-2 border-white/80 cursor-pointer"
-        aria-label="Open Sainex AI Assistant"
+        whileHover={{ scale: 1.08 }}
+        whileTap={{ scale: 0.94 }}
+        title={isOpen ? 'Close AI Assistant' : 'Open Sainex AI Assistant'}
+        aria-label={isOpen ? 'Close Sainex AI Assistant' : 'Open Sainex AI Assistant'}
+        className="group relative w-14 h-14 rounded-full bg-gradient-to-br from-[#071B3A] via-[#0757D5] to-[#00A6E8] text-white shadow-2xl border-2 border-white/90 flex items-center justify-center cursor-pointer"
       >
         <motion.span
           animate={{ scale: [1, 1.25, 1], opacity: [0.6, 0, 0.6] }}
           transition={{ repeat: Infinity, duration: 2.4 }}
           className="absolute -inset-1 rounded-full bg-[#00A6E8]/40 -z-10"
         />
-        <motion.div
-          animate={{ y: [0, -2.5, 0] }}
-          transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
-          className="relative"
-        >
-          <img
-            src="/src/assets/images/sainex_ai_avatar_1795849074603.jpg"
-            alt="AI Assistant"
-            referrerPolicy="no-referrer"
-            className="w-11 h-11 rounded-full object-cover border-2 border-amber-300 shadow"
-          />
-          <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-400 border-2 border-[#071B3A] rounded-full" />
-        </motion.div>
-        <div className="text-left">
-          <div className="text-xs font-black tracking-tight flex items-center space-x-1">
-            <span>{isOpen ? 'Close Chat' : 'AI Assistant'}</span>
-            {!isOpen && <Bot className="w-3.5 h-3.5 text-amber-300" />}
-          </div>
-          <span className="text-[10px] text-cyan-100 font-semibold block">
-            {isOpen ? 'Minimize helper' : 'Ask anything 24×7'}
-          </span>
-        </div>
+        {isOpen ? (
+          <X className="w-6 h-6 text-white" />
+        ) : (
+          <motion.div
+            animate={{ y: [0, -2, 0] }}
+            transition={{ repeat: Infinity, duration: 2.2, ease: 'easeInOut' }}
+            className="relative w-full h-full flex items-center justify-center"
+          >
+            <img
+              src="/src/assets/images/sainex_ai_avatar_1795849074603.jpg"
+              alt="AI Assistant"
+              referrerPolicy="no-referrer"
+              className="w-12 h-12 rounded-full object-cover border-2 border-amber-300 shadow"
+            />
+            <span className="absolute bottom-0.5 right-0.5 w-3.5 h-3.5 bg-emerald-400 border-2 border-[#071B3A] rounded-full" />
+          </motion.div>
+        )}
+        <span className="pointer-events-none hidden sm:block opacity-0 group-hover:opacity-100 transition-opacity absolute right-16 bg-[#071B3A] text-white text-xs font-bold px-3 py-1.5 rounded-lg shadow-lg whitespace-nowrap">
+          {isOpen ? 'Close Chat' : 'AI Assistant 24×7'}
+        </span>
       </motion.button>
     </div>
   );
