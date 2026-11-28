@@ -3,7 +3,8 @@ import {
   Tv, ShieldCheck, Tag, Search, Phone, Mail, MapPin,
   CheckCircle2, Clock, ChevronRight, Menu, X, ArrowRight, Upload,
   Check, RefreshCw, HelpCircle, Sparkles, FileText, Percent, Calendar,
-  Repeat, Gift, ChevronLeft, Calculator, Lock, Star, Quote, ThumbsUp, Award
+  Repeat, Gift, ChevronLeft, Calculator, Lock, Star, Quote, ThumbsUp, Award, Download, MessageCircle, Share2,
+  Users, Copy, Link2
 } from 'lucide-react';
 import AdminPortal from './components/AdminPortal';
 import AiAssistantWidget from './components/AiAssistantWidget';
@@ -31,6 +32,26 @@ const MAHARASHTRA_DISTRICTS = [
   'Akola', 'Latur', 'Dhule', 'Ratnagiri', 'Sindhudurg'
 ];
 
+const HARYANA_DISTRICT_OFFERS: Record<string, { eta: string; localOffer: string }> = {
+  Gurugram: { eta: 'Same-Day Express Hub Delivery', localOffer: 'Free Wall-Mount + Priority Home Demo' },
+  Faridabad: { eta: 'Same-Day Express Hub Delivery', localOffer: 'Extra ₹1,000 Exchange Bonus + Free Setup' },
+  Panipat: { eta: '24-Hour Hub Dispatch', localOffer: 'Free HDMI Cable + Zero-Fee Installation' },
+  Ambala: { eta: '24-Hour Hub Dispatch', localOffer: 'Priority Subsidy Verification Desk' },
+  Hisar: { eta: '24-48 Hour Regional Dispatch', localOffer: 'Extra ₹1,200 Rural/Urban Exchange Bonus' },
+  Rohtak: { eta: '24-Hour Hub Dispatch', localOffer: 'Free Extended Surge Protector + Installation' },
+  Karnal: { eta: '24-Hour Hub Dispatch', localOffer: 'Free Soundbar Wall Bracket + Same-Day KYC' },
+  Sonipat: { eta: 'Same-Day Express Hub Delivery', localOffer: 'Instant ₹750 Cashback on UPI Delivery' },
+  Panchkula: { eta: '24-Hour Hub Dispatch', localOffer: 'VIP 4K Calibration & Wall Installation' },
+  Kurukshetra: { eta: '24-48 Hour Regional Dispatch', localOffer: 'Free Wall-Mount + 48h Express Setup' },
+  Sirsa: { eta: '48-Hour District Hub Delivery', localOffer: 'Extra ₹1,500 Old CRT/LED Exchange Bonus' },
+  Bhiwani: { eta: '48-Hour District Hub Delivery', localOffer: 'Free Doorstep Document Pickup & Setup' },
+  Yamunanagar: { eta: '24-48 Hour Regional Dispatch', localOffer: 'Free Surge Guard + Priority Installation' },
+  Rewari: { eta: '24-Hour Hub Dispatch', localOffer: 'Extra ₹1,000 Exchange + Free Wall-Mount' },
+  Jhajjar: { eta: '24-Hour Hub Dispatch', localOffer: 'Priority Subsidy Approval + Free Setup' }
+};
+
+const HARYANA_DISTRICTS = Object.keys(HARYANA_DISTRICT_OFFERS);
+
 type PublicRoute =
   | 'home'
   | 'offers'
@@ -39,6 +60,7 @@ type PublicRoute =
   | 'apply'
   | 'documents'
   | 'track'
+  | 'dashboard'
   | 'contact'
   | 'privacy'
   | 'terms';
@@ -50,6 +72,8 @@ interface ApplyNavigationOptions {
   subsidyMonths?: number;
   exchangeIncluded?: string;
   tvPrice?: number;
+  state?: string;
+  district?: string;
 }
 
 const DEFAULT_SITE_CONFIG = {
@@ -109,8 +133,17 @@ function isAdminLocation(): boolean {
 
 export default function App() {
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isAdminLocation);
-  const [currentRoute, setCurrentRoute] = useState<PublicRoute>('home');
+  const [currentRoute, setCurrentRoute] = useState<PublicRoute>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('ref') ? 'apply' : 'home';
+  });
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [aiChatOpenTrigger, setAiChatOpenTrigger] = useState(0);
+  const [activeApplicantId, setActiveApplicantId] = useState<string>('');
+  const [incomingReferralCode, setIncomingReferralCode] = useState<string>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('ref') || '').trim().toUpperCase();
+  });
 
   const [applyPrefill, setApplyPrefill] = useState<ApplyNavigationOptions>({});
 
@@ -188,6 +221,7 @@ export default function App() {
     { key: 'apply', label: siteConfig.navLabels?.apply || 'Apply Now', visible: siteConfig.navVisibility?.apply !== false },
     { key: 'documents', label: 'Documents Required', visible: true },
     { key: 'track', label: siteConfig.navLabels?.track || 'Track', visible: siteConfig.navVisibility?.track !== false },
+    { key: 'dashboard', label: 'User Dashboard', visible: true },
     { key: 'contact', label: siteConfig.navLabels?.contact || 'Contact', visible: siteConfig.navVisibility?.contact !== false },
   ];
   const navItems = rawNavItems.filter(item => item.visible);
@@ -284,7 +318,12 @@ export default function App() {
             products={products}
             offers={offers}
             prefill={applyPrefill}
-            onApplicationCreated={() => {
+            initialReferralCode={incomingReferralCode}
+            onApplicationCreated={(createdApp) => {
+              if (createdApp?.id) {
+                setActiveApplicantId(createdApp.id);
+              }
+              setIncomingReferralCode('');
               setPublicStats(prev => ({
                 ...prev,
                 totalApplications: prev.totalApplications + 1
@@ -293,8 +332,22 @@ export default function App() {
           />
         )}
         {currentRoute === 'documents' && <DocumentsPage navigateTo={navigateTo} />}
-        {currentRoute === 'track' && <TrackPage />}
-        {currentRoute === 'contact' && <ContactPage siteConfig={siteConfig} />}
+        {currentRoute === 'track' && (
+          <TrackPage
+            onOpenDashboard={(appId) => {
+              setActiveApplicantId(appId);
+              navigateTo('dashboard');
+            }}
+          />
+        )}
+        {currentRoute === 'dashboard' && (
+          <UserDashboardPage
+            initialQuery={activeApplicantId}
+            navigateTo={navigateTo}
+            onProfileLoaded={(id) => setActiveApplicantId(id)}
+          />
+        )}
+        {currentRoute === 'contact' && <ContactPage siteConfig={siteConfig} onOpenLiveChat={() => setAiChatOpenTrigger(prev => prev + 1)} />}
         {currentRoute === 'privacy' && <PrivacyPage siteConfig={siteConfig} />}
         {currentRoute === 'terms' && <TermsPage siteConfig={siteConfig} />}
       </main>
@@ -337,6 +390,7 @@ export default function App() {
                 <li><button onClick={() => navigateTo('apply')} className="hover:text-white transition">Apply for Monthly Subsidy</button></li>
                 <li><button onClick={() => navigateTo('documents')} className="hover:text-white transition">Upload Documents</button></li>
                 <li><button onClick={() => navigateTo('track')} className="hover:text-white transition">Track Application</button></li>
+                <li><button onClick={() => navigateTo('dashboard')} className="hover:text-white transition">User Dashboard & Refer a Friend</button></li>
                 <li><button onClick={() => navigateTo('contact')} className="hover:text-white transition">Contact Helpline</button></li>
               </ul>
             </div>
@@ -379,6 +433,7 @@ export default function App() {
         brandName={siteConfig.brandName}
         currentRoute={currentRoute}
         onNavigate={(r) => navigateTo(r)}
+        openTrigger={aiChatOpenTrigger}
       />
     </div>
   );
@@ -1021,6 +1076,7 @@ function OffersPage({ navigateTo, offers }: { navigateTo: (r: PublicRoute, opts?
 function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void; products: any[] }) {
   const [selectedSize, setSelectedSize] = useState('All');
   const [selectedOfferType, setSelectedOfferType] = useState('All');
+  const [selectedDistrict, setSelectedDistrict] = useState('All');
   const [searchTerm, setSearchTerm] = useState('');
   const [sortBy, setSortBy] = useState<'default' | 'subsidy_desc' | 'price_asc' | 'price_desc' | 'exchange_desc'>('default');
   const [planMonths, setPlanMonths] = useState<number>(12);
@@ -1033,6 +1089,10 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
     .filter(p => {
       const matchesSize = selectedSize === 'All' || p.size === selectedSize;
       const matchesOffer = selectedOfferType === 'All' || p.offerType === selectedOfferType;
+      const matchesDistrict =
+        selectedDistrict === 'All' ||
+        !Array.isArray(p.availableDistricts) ||
+        p.availableDistricts.includes(selectedDistrict);
       const q = searchTerm.trim().toLowerCase();
       const matchesSearch = !q
         || (p.name || '').toLowerCase().includes(q)
@@ -1040,7 +1100,7 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
         || (p.size || '').toLowerCase().includes(q)
         || (p.sku || '').toLowerCase().includes(q)
         || (p.brandSeries || '').toLowerCase().includes(q);
-      return matchesSize && matchesOffer && matchesSearch;
+      return matchesSize && matchesOffer && matchesDistrict && matchesSearch;
     })
     .sort((a, b) => {
       if (sortBy === 'subsidy_desc') return (b.subsidyPercent || 0) - (a.subsidyPercent || 0);
@@ -1056,6 +1116,8 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
     ? filteredProducts
     : filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
+  const activeDistrictInfo = selectedDistrict !== 'All' ? HARYANA_DISTRICT_OFFERS[selectedDistrict] : null;
+
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
       <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -1065,7 +1127,7 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
           </span>
           <h1 className="text-3xl font-black text-[#071B3A] mt-1">All {products.length} LED TV Models & Monthly Subsidy</h1>
           <p className="text-slate-600 text-sm mt-1">
-            Compare 50%–80% subsidy payouts (8–12 months), instant discounts up to 45%, cashback, and exchange bonuses.
+            Compare 50%–80% subsidy payouts (8–12 months), instant discounts up to 45%, cashback, and Haryana district hub offers.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
@@ -1108,6 +1170,58 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
           })}
         </div>
 
+        {/* Haryana District Availability & Local Offer Filter */}
+        <div className="pt-3 border-t border-slate-100 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center space-x-2">
+              <MapPin className="w-4 h-4 text-[#0757D5]" />
+              <span className="text-xs font-black uppercase tracking-wider text-[#071B3A]">
+                Haryana District Availability & Local Hub Offers
+              </span>
+            </div>
+            <div className="flex items-center space-x-2">
+              <select
+                aria-label="Filter by Haryana District"
+                value={selectedDistrict}
+                onChange={e => { setSelectedDistrict(e.target.value); setPage(1); }}
+                className="px-4 py-2 rounded-xl border border-blue-200 bg-blue-50/70 text-xs sm:text-sm font-bold text-[#071B3A] focus:outline-none focus:border-[#0757D5]">
+                <option value="All">All Haryana Districts ({products.length} Models)</option>
+                {HARYANA_DISTRICTS.map(dist => {
+                  const distCount = products.filter(p => !Array.isArray(p.availableDistricts) || p.availableDistricts.includes(dist)).length;
+                  return (
+                    <option key={dist} value={dist}>
+                      {dist} ({distCount} Models In Stock)
+                    </option>
+                  );
+                })}
+              </select>
+              {selectedDistrict !== 'All' && (
+                <button
+                  onClick={() => { setSelectedDistrict('All'); setPage(1); }}
+                  className="text-xs font-bold text-red-600 hover:text-red-700 px-2.5 py-2 rounded-xl bg-red-50">
+                  Clear
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={() => { setSelectedDistrict('All'); setPage(1); }}
+              className={`px-3 py-1.5 rounded-xl font-bold text-xs transition ${selectedDistrict === 'All' ? 'bg-[#071B3A] text-white shadow' : 'bg-slate-50 text-slate-600 hover:bg-slate-100 border border-slate-200'}`}>
+              All Haryana
+            </button>
+            {HARYANA_DISTRICTS.map(dist => (
+              <button
+                key={dist}
+                onClick={() => { setSelectedDistrict(dist); setPage(1); }}
+                className={`px-3 py-1.5 rounded-xl font-bold text-xs transition ${selectedDistrict === dist ? 'bg-[#0757D5] text-white shadow' : 'bg-slate-50 text-slate-600 hover:bg-blue-50 border border-slate-200'}`}>
+                {dist}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-3 border-t border-slate-100">
           <div className="flex flex-wrap gap-2">
             {['All', 'Up to 80% Subsidy', 'Exchange Offer', 'Instant Cashback', 'Mega Discount', 'Special Combo'].map(offerCat => (
@@ -1134,10 +1248,32 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
         </div>
       </div>
 
+      {/* Selected Haryana District Hub Banner */}
+      {selectedDistrict !== 'All' && activeDistrictInfo && (
+        <div className="bg-gradient-to-r from-[#071B3A] via-[#0757D5] to-[#00A6E8] text-white p-6 rounded-3xl shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center space-x-2 text-xs font-black uppercase tracking-wider text-amber-300">
+              <MapPin className="w-4 h-4" />
+              <span>Haryana Hub Active • {selectedDistrict} District</span>
+            </div>
+            <h2 className="text-xl font-black">
+              {filteredProducts.length} LED TVs Ready for Dispatch in {selectedDistrict}
+            </h2>
+            <p className="text-xs sm:text-sm text-cyan-100">
+              <strong>Hub Delivery:</strong> {activeDistrictInfo.eta} &nbsp;•&nbsp; <strong>District Exclusive Offer:</strong> {activeDistrictInfo.localOffer}
+            </p>
+          </div>
+          <span className="bg-white/15 border border-white/25 backdrop-blur px-4 py-2.5 rounded-2xl text-xs font-black shrink-0 self-start md:self-center">
+            ✓ Verified Haryana Subsidy Coverage
+          </span>
+        </div>
+      )}
+
       {/* Results Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-sm font-bold text-slate-600">
           Displaying {visibleProducts.length} of {filteredProducts.length} matching LED TVs
+          {selectedDistrict !== 'All' ? ` available in ${selectedDistrict}, Haryana` : ''}
         </p>
         <button
           onClick={() => setShowAll(!showAll)}
@@ -1152,6 +1288,12 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
           const subPct = Number(prod.subsidyPercent || 70);
           const totalSub = Math.round(((prod.price || 0) * subPct) / 100);
           const monthlyAmt = Math.round(totalSub / planMonths);
+          const hubMeta = selectedDistrict !== 'All'
+            ? (prod.districtHubOffers?.[selectedDistrict] || {
+                ...(HARYANA_DISTRICT_OFFERS[selectedDistrict] || { eta: '24-48h Delivery', localOffer: 'Free Wall-Mount' }),
+                stockCount: 8
+              })
+            : null;
 
           return (
             <div key={prod.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col">
@@ -1187,6 +1329,24 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
                     <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.warranty || prod.connectivity}</span></div>
                   </div>
 
+                  {hubMeta ? (
+                    <div className="bg-blue-50 border border-blue-200 rounded-2xl p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between font-black text-[#0757D5]">
+                        <span className="flex items-center space-x-1">
+                          <MapPin className="w-3.5 h-3.5" />
+                          <span>{selectedDistrict} Hub: In Stock ({hubMeta.stockCount} units)</span>
+                        </span>
+                      </div>
+                      <p className="text-slate-700 font-semibold">{hubMeta.eta}</p>
+                      <p className="text-emerald-700 font-bold">District Offer: {hubMeta.localOffer}</p>
+                    </div>
+                  ) : Array.isArray(prod.availableDistricts) && (
+                    <div className="text-[11px] font-bold text-[#0757D5] bg-blue-50/70 border border-blue-100 rounded-xl px-3 py-1.5 flex items-center space-x-1.5">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>Available across {prod.availableDistricts.length} Haryana Districts</span>
+                    </div>
+                  )}
+
                   <div className="flex items-baseline space-x-3 pt-1">
                     <span className="text-3xl font-black text-[#0757D5]">₹{prod.price?.toLocaleString()}</span>
                     <span className="text-sm text-slate-400 line-through">₹{prod.originalPrice?.toLocaleString()}</span>
@@ -1214,7 +1374,9 @@ function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, o
                     offer: `${prod.size} ${prod.brandSeries || ''} — ${subPct}% Monthly Subsidy`,
                     subsidyPercent: subPct,
                     subsidyMonths: planMonths,
-                    tvPrice: prod.price
+                    tvPrice: prod.price,
+                    state: selectedDistrict !== 'All' ? 'Haryana' : undefined,
+                    district: selectedDistrict !== 'All' ? selectedDistrict : undefined
                   })}
                   className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2">
                   <span>Apply ({subPct}% Subsidy • {planMonths} Mo)</span>
@@ -1458,12 +1620,14 @@ function ApplyPage({
   products,
   offers,
   prefill,
+  initialReferralCode,
   onApplicationCreated
 }: {
   navigateTo: (r: PublicRoute) => void;
   products: any[];
   offers: any[];
   prefill?: ApplyNavigationOptions;
+  initialReferralCode?: string;
   onApplicationCreated: (app: any) => void;
 }) {
   const defaultModel = prefill?.model || (products[3]?.name || 'Apex 43" 120Hz Gaming HDMI 2.1 Gaming TV');
@@ -1475,8 +1639,8 @@ function ApplyPage({
     mobile: '',
     email: '',
     address: '',
-    state: 'Maharashtra',
-    district: 'Pune',
+    state: prefill?.state || 'Maharashtra',
+    district: prefill?.district || (prefill?.state === 'Haryana' ? 'Gurugram' : 'Pune'),
     pincode: '',
     applicationType: '50%-80% Monthly Subsidy',
     selectedItem: defaultOffer,
@@ -1485,7 +1649,8 @@ function ApplyPage({
     subsidyMonths: prefill?.subsidyMonths || 12,
     exchangeIncluded: prefill?.exchangeIncluded || 'Yes (Up to ₹15,000 Bonus)',
     purchaseDate: '',
-    purchaseInvoiceDetails: 'INV-2026-' + Math.floor(1000 + Math.random() * 9000)
+    purchaseInvoiceDetails: 'INV-2026-' + Math.floor(1000 + Math.random() * 9000),
+    referralCode: initialReferralCode || ''
   });
 
   const [attachedDocs, setAttachedDocs] = useState<Array<{ name: string; type: string; size: string }>>([]);
@@ -1585,16 +1750,78 @@ function ApplyPage({
           </div>
         </div>
 
-        <div className="flex justify-center space-x-4 pt-4">
+        <div className="flex flex-wrap justify-center gap-4 pt-4">
+          <button
+            onClick={() => {
+              const printWindow = window.open('', '_blank');
+              if (printWindow) {
+                printWindow.document.write(`
+                  <html>
+                    <head>
+                      <title>Sainex LED TV Subsidy Receipt - ${submittedApp.id}</title>
+                      <style>
+                        body { font-family: sans-serif; padding: 40px; color: #071B3A; }
+                        .header { text-align: center; border-bottom: 2px solid #0757D5; padding-bottom: 20px; margin-bottom: 30px; }
+                        .brand { font-size: 14px; font-weight: bold; color: #0757D5; text-transform: uppercase; }
+                        .title { font-size: 24px; font-weight: 900; margin-top: 5px; }
+                        .receipt-card { border: 1px solid #cbd5e1; border-radius: 12px; padding: 24px; max-width: 600px; margin: 0 auto; }
+                        .row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 14px; }
+                        .label { color: #64748b; font-weight: 600; }
+                        .value { font-weight: 700; color: #0f172a; text-align: right; }
+                        .footer { text-align: center; margin-top: 40px; font-size: 12px; color: #94a3b8; }
+                      </style>
+                    </head>
+                    <body>
+                      <div class="header">
+                        <div class="brand">Sainex LED TV Manufacturing Point • Pune, Maharashtra</div>
+                        <div class="title">Official Subsidy Application Receipt</div>
+                      </div>
+                      <div class="receipt-card">
+                        <div class="row"><span class="label">Application ID:</span><span class="value" style="color: #0757D5;">${submittedApp.id}</span></div>
+                        <div class="row"><span class="label">Applicant Name:</span><span class="value">${submittedApp.fullName}</span></div>
+                        <div class="row"><span class="label">Mobile Number:</span><span class="value">${submittedApp.mobile}</span></div>
+                        <div class="row"><span class="label">Email Address:</span><span class="value">${submittedApp.email}</span></div>
+                        <div class="row"><span class="label">District & State:</span><span class="value">${submittedApp.district}, ${submittedApp.state} (PIN: ${submittedApp.pincode})</span></div>
+                        <div class="row"><span class="label">Selected LED TV Model:</span><span class="value">${submittedApp.tvModel}</span></div>
+                        <div class="row"><span class="label">Subsidy Plan:</span><span class="value">${submittedApp.subsidyPercent}% Subsidy (${submittedApp.subsidyMonths} Months Plan)</span></div>
+                        <div class="row"><span class="label">Monthly Subsidy Payout:</span><span class="value" style="color: #047857;">₹${(submittedApp.monthlySubsidyAmount || 0).toLocaleString()} / month</span></div>
+                        <div class="row"><span class="label">Total Subsidy Benefit:</span><span class="value" style="color: #0757D5;">₹${(submittedApp.totalSubsidyAmount || 0).toLocaleString()}</span></div>
+                        <div class="row"><span class="label">Old TV Exchange:</span><span class="value">${submittedApp.exchangeIncluded || 'No'}</span></div>
+                        <div class="row"><span class="label">Submission Status:</span><span class="value">${submittedApp.status}</span></div>
+                        <div class="row"><span class="label">Submission Date:</span><span class="value">${submittedApp.date || new Date().toLocaleDateString('en-GB')}</span></div>
+                      </div>
+                      <div class="footer">
+                        Sainex LED TV Manufacturing Point, Pune, Maharashtra • Official Verified Receipt<br>
+                        Generated on ${new Date().toLocaleString()}
+                      </div>
+                      <script>
+                        window.onload = function() { window.print(); };
+                      </script>
+                    </body>
+                  </html>
+                `);
+                printWindow.document.close();
+              }
+            }}
+            className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-3.5 rounded-xl shadow transition flex items-center space-x-2">
+            <Download className="w-5 h-5" />
+            <span>Download PDF Receipt</span>
+          </button>
+          <button
+            onClick={() => navigateTo('dashboard')}
+            className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-6 py-3.5 rounded-xl shadow transition flex items-center space-x-2">
+            <Users className="w-5 h-5" />
+            <span>Open User Dashboard & Refer a Friend</span>
+          </button>
           <button
             onClick={() => navigateTo('track')}
-            className="bg-[#0757D5] text-white font-bold px-8 py-3.5 rounded-xl shadow hover:bg-blue-700 transition">
+            className="bg-[#0757D5] text-white font-bold px-6 py-3.5 rounded-xl shadow hover:bg-blue-700 transition">
             Track Application Status
           </button>
           <button
             onClick={() => navigateTo('documents')}
-            className="bg-slate-100 text-[#0757D5] font-bold px-8 py-3.5 rounded-xl shadow hover:bg-slate-200 transition">
-            Upload More Documents
+            className="bg-slate-100 text-[#0757D5] font-bold px-6 py-3.5 rounded-xl shadow hover:bg-slate-200 transition">
+            Upload Documents
           </button>
         </div>
       </div>
@@ -1739,13 +1966,21 @@ function ApplyPage({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div>
-              <label className="block text-sm font-bold text-[#071B3A] mb-2">State</label>
-              <input
-                type="text"
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">State *</label>
+              <select
                 value={formData.state}
-                disabled
-                className="w-full p-4 rounded-xl border border-slate-200 bg-slate-100 text-sm font-semibold"
-              />
+                onChange={e => {
+                  const nextState = e.target.value;
+                  setFormData({
+                    ...formData,
+                    state: nextState,
+                    district: nextState === 'Haryana' ? HARYANA_DISTRICTS[0] : MAHARASHTRA_DISTRICTS[0]
+                  });
+                }}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold bg-slate-50">
+                <option value="Maharashtra">Maharashtra</option>
+                <option value="Haryana">Haryana</option>
+              </select>
             </div>
             <div>
               <label className="block text-sm font-bold text-[#071B3A] mb-2">District *</label>
@@ -1753,7 +1988,9 @@ function ApplyPage({
                 value={formData.district}
                 onChange={e => setFormData({ ...formData, district: e.target.value })}
                 className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold bg-slate-50">
-                {MAHARASHTRA_DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
+                {(formData.state === 'Haryana' ? HARYANA_DISTRICTS : MAHARASHTRA_DISTRICTS).map(d => (
+                  <option key={d} value={d}>{d}</option>
+                ))}
               </select>
             </div>
             <div>
@@ -1866,6 +2103,26 @@ function ApplyPage({
                 );
               })}
             </div>
+          </div>
+
+          {/* Friend Referral Code Field */}
+          <div className="bg-amber-50/80 border border-amber-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <label className="text-xs font-black uppercase tracking-wider text-amber-900 flex items-center space-x-1.5">
+                <Gift className="w-4 h-4 text-amber-600" />
+                <span>Have a Friend&apos;s Referral Code? (Optional)</span>
+              </label>
+              <p className="text-xs text-amber-800">
+                Enter a Sainex Referral Code to unlock +250 Welcome Loyalty Points and reward your friend +500 Points!
+              </p>
+            </div>
+            <input
+              type="text"
+              placeholder="e.g. SNX-REF-123456"
+              value={formData.referralCode}
+              onChange={e => setFormData({ ...formData, referralCode: e.target.value.toUpperCase() })}
+              className="sm:w-60 p-3.5 rounded-xl border border-amber-300 bg-white text-sm font-black uppercase text-[#071B3A] focus:outline-none focus:border-[#0757D5]"
+            />
           </div>
 
           <button
@@ -2107,15 +2364,17 @@ function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute, opts?: App
 // ----------------------------------------------------------------------
 // TRACK APPLICATION PAGE
 // ----------------------------------------------------------------------
-function TrackPage() {
+function TrackPage({ onOpenDashboard }: { onOpenDashboard?: (appId: string) => void }) {
   const [searchId, setSearchId] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [appResult, setAppResult] = useState<any>(null);
+  const [whatsappSent, setWhatsappSent] = useState(false);
 
   const handleTrack = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     setAppResult(null);
+    setWhatsappSent(false);
     try {
       const res = await fetch(`/api/applications/${encodeURIComponent(searchId.trim())}`);
       if (res.ok) {
@@ -2197,6 +2456,132 @@ function TrackPage() {
               </div>
             </div>
 
+            {/* Automated Email Notification Card for Verified or Rejected Status */}
+            {(appResult.status === 'Verified' || appResult.status === 'Rejected') && (
+              <div className={`p-6 rounded-3xl space-y-4 shadow-md border ${
+                appResult.status === 'Verified'
+                  ? 'bg-cyan-50 border-cyan-300'
+                  : 'bg-red-50 border-red-300'
+              }`}>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center space-x-3">
+                    <div className={`w-10 h-10 rounded-full text-white flex items-center justify-center font-bold shrink-0 ${
+                      appResult.status === 'Verified' ? 'bg-[#0757D5]' : 'bg-red-600'
+                    }`}>
+                      <Mail className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className={`font-black text-base ${
+                        appResult.status === 'Verified' ? 'text-[#071B3A]' : 'text-red-950'
+                      }`}>
+                        Automated Email Alert Dispatched ({appResult.status})
+                      </h4>
+                      <p className={`text-xs ${
+                        appResult.status === 'Verified' ? 'text-slate-700' : 'text-red-800'
+                      }`}>
+                        Sent automatically to applicant email: <strong>{appResult.email || 'Registered Email'}</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`text-xs font-black px-3 py-1.5 rounded-full self-start sm:self-center ${
+                    appResult.status === 'Verified'
+                      ? 'bg-cyan-200 text-[#071B3A]'
+                      : 'bg-red-200 text-red-900'
+                  }`}>
+                    ✓ Email Delivered
+                  </span>
+                </div>
+
+                {Array.isArray(appResult.emailNotifications) && appResult.emailNotifications.length > 0 ? (
+                  <div className="space-y-2">
+                    {appResult.emailNotifications
+                      .filter((n: any) => n.status === 'Verified' || n.status === 'Rejected')
+                      .slice(0, 2)
+                      .map((notif: any) => (
+                        <div key={notif.id} className="bg-white p-4 rounded-2xl border border-slate-200 text-xs space-y-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-black text-[#071B3A]">{notif.subject}</span>
+                            <span className="text-[11px] font-bold text-slate-500">
+                              {new Date(notif.sentAt).toLocaleString()} • via {notif.deliveryType}
+                            </span>
+                          </div>
+                          <p className="text-slate-600">{notif.previewText}</p>
+                        </div>
+                      ))}
+                  </div>
+                ) : (
+                  <div className="bg-white p-4 rounded-2xl border border-slate-200 text-xs text-slate-700">
+                    An automated status email for <strong>{appResult.status}</strong> has been dispatched to <strong>{appResult.email}</strong>.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* WhatsApp Notification Card for Verified, Rejected, or Approved Status */}
+            {(appResult.status === 'Approved' || appResult.status === 'Verified' || appResult.status === 'Rejected') && (() => {
+              const isRejected = appResult.status === 'Rejected';
+              const isVerified = appResult.status === 'Verified';
+              const waText = isRejected
+                ? `⚠️ Update on your Sainex LED TV Subsidy (${appResult.id}) for ${appResult.tvModel}: Your application status is currently REJECTED (${appResult.adminRemarks || 'Please re-check attached documents'}). Visit the portal to upload updated documents. - Sainex LED TV Manufacturing Point`
+                : isVerified
+                ? `✅ Great News ${appResult.fullName}! Your Sainex LED TV Subsidy (${appResult.id}) for ${appResult.tvModel} has passed Document Verification (VERIFIED)! Final payout scheduling for ${appResult.subsidyPercent}% Subsidy (₹${(appResult.monthlySubsidyAmount || 0).toLocaleString()}/mo) is next. - Sainex LED TV Manufacturing Point`
+                : `🎉 Congratulations ${appResult.fullName}! Your Sainex LED TV Subsidy (${appResult.id}) for ${appResult.tvModel} has been APPROVED! Your ${appResult.subsidyPercent}% Monthly Subsidy (₹${(appResult.monthlySubsidyAmount || 0).toLocaleString()}/mo for ${appResult.subsidyMonths} months) is active. - Sainex LED TV Manufacturing Point, Pune`;
+
+              return (
+                <div className={`p-6 rounded-3xl space-y-4 shadow-md border ${
+                  isRejected ? 'bg-amber-50 border-amber-300' : 'bg-emerald-50 border-emerald-300'
+                }`}>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-center space-x-3">
+                      <div className={`w-10 h-10 rounded-full text-white flex items-center justify-center font-bold shrink-0 ${
+                        isRejected ? 'bg-amber-600' : 'bg-emerald-600'
+                      }`}>
+                        <MessageCircle className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className={`font-black text-base ${isRejected ? 'text-amber-950' : 'text-emerald-950'}`}>
+                          Automated WhatsApp {appResult.status} Notification
+                        </h4>
+                        <p className={`text-xs ${isRejected ? 'text-amber-800' : 'text-emerald-800'}`}>
+                          Dispatch instant WhatsApp alert to registered mobile: +91 {appResult.mobile}
+                        </p>
+                      </div>
+                    </div>
+                    <span className={`text-xs font-bold px-3 py-1.5 rounded-full self-start sm:self-center ${
+                      isRejected ? 'bg-amber-200 text-amber-900' : 'bg-emerald-200 text-emerald-900'
+                    }`}>
+                      {whatsappSent ? '✓ WhatsApp Dispatched' : `${appResult.status} Alert Ready`}
+                    </span>
+                  </div>
+
+                  <div className="bg-white p-4 rounded-2xl border border-emerald-200 text-xs text-slate-700 font-mono space-y-1">
+                    <p className="font-bold text-[#071B3A]">💬 WhatsApp Message Preview:</p>
+                    <p>{waText}</p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4">
+                    <button
+                      onClick={() => {
+                        setWhatsappSent(true);
+                        window.open(`https://api.whatsapp.com/send?phone=${appResult.mobile}&text=${encodeURIComponent(waText)}`, '_blank');
+                      }}
+                      className={`text-white font-bold px-6 py-3.5 rounded-xl text-sm shadow transition flex items-center space-x-2 ${
+                        isRejected ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'
+                      }`}>
+                      <MessageCircle className="w-5 h-5" />
+                      <span>Send Automated WhatsApp Notification</span>
+                    </button>
+                    {whatsappSent && (
+                      <span className="text-xs font-bold text-emerald-700 flex items-center space-x-1">
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>WhatsApp notification triggered to +91 {appResult.mobile}!</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Visual Milestone Progress Bar */}
             <div className="bg-slate-900 text-white p-6 sm:p-8 rounded-3xl shadow-xl space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2275,6 +2660,26 @@ function TrackPage() {
               <h4 className="font-bold text-[#071B3A] text-sm mb-1">Admin Remarks</h4>
               <p className="text-slate-600 text-sm">{appResult.adminRemarks}</p>
             </div>
+
+            {onOpenDashboard && (
+              <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white p-6 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-lg">
+                <div className="space-y-1">
+                  <span className="text-xs font-black uppercase tracking-wider text-amber-300 flex items-center space-x-1.5">
+                    <Users className="w-4 h-4" />
+                    <span>Refer a Friend & Earn +500 Bonus Loyalty Points</span>
+                  </span>
+                  <p className="text-sm text-cyan-100">
+                    Open your User Dashboard to generate your unique referral link, track loyalty coins, and redeem discount vouchers.
+                  </p>
+                </div>
+                <button
+                  onClick={() => onOpenDashboard(appResult.id)}
+                  className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-6 py-3.5 rounded-xl shadow transition shrink-0 flex items-center space-x-2 text-sm">
+                  <Gift className="w-4 h-4" />
+                  <span>Open User Dashboard</span>
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -2283,9 +2688,393 @@ function TrackPage() {
 }
 
 // ----------------------------------------------------------------------
+// USER DASHBOARD (LOYALTY POINTS + REFER A FRIEND UNIQUE LINK GENERATOR)
+// ----------------------------------------------------------------------
+function UserDashboardPage({
+  initialQuery,
+  navigateTo,
+  onProfileLoaded
+}: {
+  initialQuery?: string;
+  navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void;
+  onProfileLoaded?: (id: string) => void;
+}) {
+  const [lookupInput, setLookupInput] = useState(initialQuery || '');
+  const [profile, setProfile] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [actionMsg, setActionMsg] = useState('');
+  const [generatingLink, setGeneratingLink] = useState(false);
+  const [referralLinkGenerated, setReferralLinkGenerated] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [redeemingCode, setRedeemingCode] = useState<string | null>(null);
+
+  const loadProfile = async (queryStr: string) => {
+    const trimmed = queryStr.trim();
+    if (!trimmed) return;
+    setLoading(true);
+    setErrorMsg('');
+    setActionMsg('');
+    try {
+      const res = await fetch(`/api/loyalty/${encodeURIComponent(trimmed)}`);
+      const data = await res.json();
+      if (!res.ok) {
+        setProfile(null);
+        setErrorMsg(data.error || 'Applicant profile not found.');
+        return;
+      }
+      setProfile(data);
+      setReferralLinkGenerated(Boolean(data.referralCode));
+      if (onProfileLoaded && data.id) onProfileLoaded(data.id);
+    } catch {
+      setErrorMsg('Unable to load your User Dashboard right now.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (initialQuery) {
+      setLookupInput(initialQuery);
+      loadProfile(initialQuery);
+    }
+  }, [initialQuery]);
+
+  const handleGenerateReferralLink = async (regenerate = false) => {
+    if (!profile?.id) return;
+    setGeneratingLink(true);
+    setActionMsg('');
+    try {
+      const res = await fetch(`/api/loyalty/${encodeURIComponent(profile.id)}/referral`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ regenerate })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setProfile(data);
+        setReferralLinkGenerated(true);
+        setActionMsg(regenerate ? 'Generated a brand-new unique referral link!' : 'Your unique referral link is ready to share!');
+      }
+    } catch {
+      setErrorMsg('Failed to generate referral link.');
+    } finally {
+      setGeneratingLink(false);
+    }
+  };
+
+  const handleRedeemCoupon = async (code: string) => {
+    if (!profile?.id) return;
+    setRedeemingCode(code);
+    setActionMsg('');
+    setErrorMsg('');
+    try {
+      const res = await fetch(`/api/loyalty/${encodeURIComponent(profile.id)}/redeem`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Could not redeem coupon.');
+        return;
+      }
+      if (data.profile) setProfile(data.profile);
+      setActionMsg(data.message || 'Reward redeemed!');
+    } catch {
+      setErrorMsg('Network error redeeming loyalty reward.');
+    } finally {
+      setRedeemingCode(null);
+    }
+  };
+
+  const uniqueReferralUrl = profile?.referralCode
+    ? `${window.location.origin}/?ref=${profile.referralCode}`
+    : '';
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+      <div className="bg-gradient-to-r from-[#071B3A] via-[#0B2D66] to-[#0757D5] text-white p-8 rounded-3xl shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-2">
+          <span className="bg-amber-400 text-[#071B3A] text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider inline-flex items-center space-x-1.5">
+            <Award className="w-3.5 h-3.5" />
+            <span>Applicant Rewards & Referral Hub</span>
+          </span>
+          <h1 className="text-3xl font-black">User Dashboard, Loyalty Points & Refer a Friend</h1>
+          <p className="text-cyan-100 text-sm max-w-2xl">
+            View your LED TV subsidy status, check your Sainex Loyalty Points wallet, redeem discounts, and generate your unique referral link to earn +500 Bonus Points per friend.
+          </p>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            loadProfile(lookupInput);
+          }}
+          className="flex flex-col sm:flex-row gap-2.5 w-full lg:w-auto shrink-0"
+        >
+          <input
+            type="text"
+            required
+            placeholder="Application ID, Mobile, or Email"
+            value={lookupInput}
+            onChange={e => setLookupInput(e.target.value)}
+            className="px-4 py-3.5 rounded-xl bg-white text-[#071B3A] text-sm font-bold focus:outline-none sm:w-64"
+          />
+          <button
+            type="submit"
+            disabled={loading}
+            className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-6 py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2 text-sm">
+            {loading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+            <span>Load Dashboard</span>
+          </button>
+        </form>
+      </div>
+
+      {errorMsg && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-5 py-4 rounded-2xl text-sm font-bold">
+          {errorMsg}
+        </div>
+      )}
+
+      {actionMsg && (
+        <div className="bg-emerald-50 border border-emerald-200 text-emerald-800 px-5 py-4 rounded-2xl text-sm font-bold flex items-center space-x-2">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+          <span>{actionMsg}</span>
+        </div>
+      )}
+
+      {!profile ? (
+        <div className="bg-white p-10 rounded-3xl shadow-lg border border-blue-100 text-center space-y-5">
+          <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0757D5] flex items-center justify-center mx-auto">
+            <Users className="w-8 h-8" />
+          </div>
+          <div className="max-w-lg mx-auto space-y-2">
+            <h2 className="text-2xl font-black text-[#071B3A]">Access Your Applicant Dashboard</h2>
+            <p className="text-sm text-slate-600">
+              Enter your Application ID (e.g. APP2025...), registered mobile number, or email above to access your Loyalty Wallet and generate your Refer-a-Friend link.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-3 pt-2">
+            <button
+              onClick={() => navigateTo('apply')}
+              className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-6 py-3 rounded-xl shadow transition text-sm">
+              New Application (Earn Instant Points)
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {/* Top Metrics Row */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div className="bg-white p-6 rounded-3xl shadow-md border border-blue-100 space-y-2">
+              <span className="text-xs font-bold uppercase text-slate-400">Applicant & Model</span>
+              <h3 className="text-xl font-black text-[#071B3A]">{profile.fullName}</h3>
+              <p className="text-xs font-bold text-[#0757D5]">{profile.id} • {profile.status}</p>
+              <p className="text-xs text-slate-600">{profile.tvModel}</p>
+            </div>
+
+            <div className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-3xl shadow-md space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase text-emerald-100">Available Loyalty Points</span>
+                <span className="bg-white/20 text-white text-[11px] font-black px-2.5 py-0.5 rounded-full">
+                  {profile.tier}
+                </span>
+              </div>
+              <div className="text-4xl font-black">{(profile.availablePoints ?? profile.totalPoints).toLocaleString()} pts</div>
+              <p className="text-xs text-emerald-100">
+                Total Earned: {profile.totalPoints.toLocaleString()} pts • Redeemed: {(profile.redeemedPoints || 0).toLocaleString()} pts
+              </p>
+            </div>
+
+            <div className="bg-gradient-to-br from-amber-400 to-orange-500 text-[#071B3A] p-6 rounded-3xl shadow-md space-y-2">
+              <span className="text-xs font-black uppercase tracking-wider">Referral Rewards Earned</span>
+              <div className="text-4xl font-black">+{profile.referralBonusPoints || 0} pts</div>
+              <p className="text-xs font-bold">
+                {profile.referralsCount || 0} Friend(s) Referred • +500 pts per referral
+              </p>
+            </div>
+          </div>
+
+          {/* REFER A FRIEND SECTION */}
+          <div className="bg-white p-8 rounded-3xl shadow-xl border-2 border-blue-200 space-y-6">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-slate-100 pb-5">
+              <div className="space-y-1">
+                <span className="bg-blue-100 text-[#0757D5] text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider inline-flex items-center space-x-1.5">
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Refer a Friend Program</span>
+                </span>
+                <h2 className="text-2xl font-black text-[#071B3A] mt-2">
+                  Invite Friends & Earn +500 Bonus Loyalty Points Each
+                </h2>
+                <p className="text-sm text-slate-600 max-w-2xl">
+                  Generate your unique referral link below. Whenever a friend applies for a Sainex LED TV subsidy through your link, you instantly earn <strong>+500 Bonus Loyalty Points</strong> and your friend receives <strong>+250 Welcome Points</strong>!
+                </p>
+              </div>
+
+              <button
+                onClick={() => handleGenerateReferralLink(referralLinkGenerated)}
+                disabled={generatingLink}
+                className="bg-[#0757D5] hover:bg-blue-700 text-white font-black px-6 py-3.5 rounded-xl shadow-lg transition flex items-center justify-center space-x-2 shrink-0 text-sm">
+                {generatingLink ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Link2 className="w-4 h-4" />}
+                <span>{referralLinkGenerated ? 'Generate New Unique Link' : 'Generate Unique Referral Link'}</span>
+              </button>
+            </div>
+
+            {referralLinkGenerated && uniqueReferralUrl && (
+              <div className="bg-blue-50/70 border border-blue-200 p-6 rounded-2xl space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="text-xs font-black uppercase tracking-wider text-[#071B3A]">
+                    Your Unique Referral Code: <span className="text-[#0757D5] font-mono text-sm">{profile.referralCode}</span>
+                  </span>
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-100 px-3 py-1 rounded-full w-fit">
+                    Active • +500 Pts Per Friend
+                  </span>
+                </div>
+
+                <div className="flex flex-col md:flex-row gap-3">
+                  <input
+                    type="text"
+                    readOnly
+                    value={uniqueReferralUrl}
+                    aria-label="Unique Referral Link"
+                    className="flex-grow px-4 py-3.5 rounded-xl border border-blue-200 bg-white font-mono text-xs sm:text-sm font-bold text-[#071B3A]"
+                  />
+                  <button
+                    onClick={() => {
+                      navigator.clipboard?.writeText(uniqueReferralUrl);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 2500);
+                    }}
+                    className="bg-[#071B3A] hover:bg-slate-800 text-white font-bold px-5 py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2 text-xs sm:text-sm shrink-0">
+                    {copiedLink ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+                    <span>{copiedLink ? 'Copied Link!' : 'Copy Referral Link'}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      const msg = encodeURIComponent(
+                        `Hey! Use my Sainex LED TV referral link (${profile.referralCode}) to claim 50%–80% monthly subsidy on 108+ LED TVs and get +250 Welcome Loyalty Points! Apply here: ${uniqueReferralUrl}`
+                      );
+                      window.open(`https://api.whatsapp.com/send?text=${msg}`, '_blank');
+                    }}
+                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-5 py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2 text-xs sm:text-sm shrink-0">
+                    <MessageCircle className="w-4 h-4" />
+                    <span>Share on WhatsApp</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Referral Activity History */}
+            <div className="space-y-3">
+              <h3 className="text-sm font-black uppercase tracking-wider text-[#071B3A]">
+                Referred Friends & Earned Bonus Points ({profile.referralsCount || 0})
+              </h3>
+              {Array.isArray(profile.referredFriends) && profile.referredFriends.length > 0 ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {profile.referredFriends.map((rf: any, idx: number) => (
+                    <div key={idx} className="bg-emerald-50 border border-emerald-200 p-4 rounded-2xl flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-black text-[#071B3A] block">{rf.friendName}</span>
+                        <span className="text-slate-500">{rf.applicationId} • {rf.date}</span>
+                      </div>
+                      <span className="bg-emerald-600 text-white font-black px-2.5 py-1 rounded-lg">
+                        +{rf.bonusPoints} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-slate-500 bg-slate-50 p-4 rounded-2xl border border-slate-200">
+                  No friends referred yet. Share your unique referral link above to start earning +500 bonus loyalty points per applicant!
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Loyalty Points Breakdown & Coupon Redemption */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+            <div className="bg-white p-7 rounded-3xl shadow-lg border border-blue-100 space-y-4">
+              <h3 className="text-lg font-black text-[#071B3A] flex items-center space-x-2">
+                <Sparkles className="w-5 h-5 text-[#0757D5]" />
+                <span>Points Earning Breakdown</span>
+              </h3>
+              <div className="space-y-3 text-sm">
+                <div className="flex justify-between p-3 rounded-xl bg-slate-50">
+                  <span className="font-semibold text-slate-600">Application Signup Bonus</span>
+                  <span className="font-black text-[#071B3A]">+{profile.breakdown?.signupBonus || 250} pts</span>
+                </div>
+                <div className="flex justify-between p-3 rounded-xl bg-slate-50">
+                  <span className="font-semibold text-slate-600">TV Purchase Coins (5% Value)</span>
+                  <span className="font-black text-[#071B3A]">+{profile.breakdown?.purchaseCoins || 0} pts</span>
+                </div>
+                <div className="flex justify-between p-3 rounded-xl bg-slate-50">
+                  <span className="font-semibold text-slate-600">Subsidy Tier Bonus ({profile.subsidyPercent}%)</span>
+                  <span className="font-black text-[#071B3A]">+{profile.breakdown?.subsidyBonusCoins || 0} pts</span>
+                </div>
+                <div className="flex justify-between p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <span className="font-bold text-amber-900">Refer a Friend Bonus ({profile.referralsCount || 0} referrals)</span>
+                  <span className="font-black text-amber-900">+{profile.breakdown?.referralBonusPoints || 0} pts</span>
+                </div>
+                {(profile.breakdown?.welcomeReferralBonus || 0) > 0 && (
+                  <div className="flex justify-between p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                    <span className="font-bold text-emerald-900">Friend Referral Welcome Bonus</span>
+                    <span className="font-black text-emerald-800">+{profile.breakdown.welcomeReferralBonus} pts</span>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-white p-7 rounded-3xl shadow-lg border border-blue-100 space-y-4">
+              <h3 className="text-lg font-black text-[#071B3A] flex items-center space-x-2">
+                <Gift className="w-5 h-5 text-emerald-600" />
+                <span>Redeem Points for Future Discounts</span>
+              </h3>
+              <div className="space-y-3">
+                {(profile.redeemableCoupons || []).map((coupon: any) => {
+                  const canAfford = (profile.availablePoints ?? profile.totalPoints) >= coupon.pointsRequired;
+                  return (
+                    <div key={coupon.code} className="p-4 rounded-2xl border border-slate-200 flex items-center justify-between gap-3">
+                      <div>
+                        <span className="font-black text-[#071B3A] text-base block">{coupon.discount}</span>
+                        <span className="text-xs text-slate-500 font-semibold">
+                          Code: <span className="font-mono text-[#0757D5]">{coupon.code}</span> • {coupon.pointsRequired} pts
+                        </span>
+                      </div>
+                      <button
+                        disabled={!canAfford || redeemingCode === coupon.code}
+                        onClick={() => handleRedeemCoupon(coupon.code)}
+                        className="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold px-4 py-2.5 rounded-xl text-xs transition shrink-0">
+                        {redeemingCode === coupon.code ? 'Redeeming...' : canAfford ? 'Redeem Now' : 'Need More Pts'}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {Array.isArray(profile.redeemedCoupons) && profile.redeemedCoupons.length > 0 && (
+                <div className="pt-3 border-t border-slate-100 space-y-2">
+                  <span className="text-xs font-black uppercase text-emerald-700 block">Your Active Redeemed Vouchers</span>
+                  {profile.redeemedCoupons.map((v: any, idx: number) => (
+                    <div key={idx} className="bg-emerald-50 border border-emerald-200 px-4 py-2.5 rounded-xl flex justify-between text-xs font-bold text-emerald-900">
+                      <span>{v.discount} ({v.voucherId})</span>
+                      <span>-{v.pointsUsed} pts</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
 // CONTACT US & FEEDBACK PAGE
 // ----------------------------------------------------------------------
-function ContactPage({ siteConfig }: { siteConfig: any }) {
+function ContactPage({ siteConfig, onOpenLiveChat }: { siteConfig: any; onOpenLiveChat?: () => void }) {
   const [form, setForm] = useState({ name: '', email: '', mobile: '', message: '' });
   const [sent, setSent] = useState(false);
 
@@ -2406,6 +3195,97 @@ function ContactPage({ siteConfig }: { siteConfig: any }) {
                   <span className="font-black text-[#071B3A]">{siteConfig.contactAddress}</span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Live Chat Support Card */}
+          <div className="bg-gradient-to-r from-blue-900 to-[#0757D5] text-white p-6 rounded-3xl shadow-xl space-y-4">
+            <h4 className="font-black text-white text-base flex items-center space-x-2">
+              <Sparkles className="w-5 h-5 text-amber-300" />
+              <span>Need Immediate Assistance?</span>
+            </h4>
+            <p className="text-xs text-blue-100 leading-relaxed">
+              Launch our 24×7 AI Assistant live chat widget for instant answers on LED TVs, 50%–80% monthly subsidies, document uploads, and application tracking.
+            </p>
+            <button
+              onClick={() => {
+                if (onOpenLiveChat) onOpenLiveChat();
+              }}
+              className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-6 py-3.5 rounded-xl shadow-lg transition flex items-center justify-center space-x-2 w-full text-sm">
+              <MessageCircle className="w-5 h-5" />
+              <span>Open Live Chat Support</span>
+            </button>
+          </div>
+
+          {/* Haryana Service Coverage Map Card */}
+          <div className="bg-white p-6 rounded-3xl shadow-xl border border-blue-100 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="font-black text-[#071B3A] text-base flex items-center space-x-2">
+                <MapPin className="w-5 h-5 text-[#0757D5]" />
+                <span>Haryana Service Coverage Map</span>
+              </h4>
+              <span className="bg-emerald-100 text-emerald-800 text-[11px] font-black px-2.5 py-1 rounded-full">
+                All Districts Active
+              </span>
+            </div>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Displaying statewide delivery hubs and subsidy verification centers across Gurgaon, Faridabad, Panipat, Ambala, Hisar, Rohtak, and all Haryana districts.
+            </p>
+            <div className="rounded-2xl overflow-hidden shadow-md border border-blue-200">
+              <img
+                src="/src/assets/images/haryana_service_map_1795854301525.jpg"
+                alt="Haryana Service Coverage Map"
+                referrerPolicy="no-referrer"
+                className="w-full h-auto object-cover hover:scale-105 transition duration-500"
+              />
+            </div>
+          </div>
+
+          {/* Social Media Sharing Card */}
+          <div className="bg-white p-6 rounded-3xl shadow-xl border border-blue-100 space-y-4">
+            <h4 className="font-black text-[#071B3A] text-base flex items-center space-x-2">
+              <Share2 className="w-5 h-5 text-[#0757D5]" />
+              <span>Share Portal with Friends & Family</span>
+            </h4>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Help others claim up to 50%–80% monthly subsidy on 108+ LED TVs from Sainex LED TV Manufacturing Point, Pune.
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <button
+                onClick={() => {
+                  const text = encodeURIComponent("Check out Sainex LED TV Manufacturing Point — Get 50%–80% monthly subsidy (8–12 months) on 108+ LED TVs (24\" to 85\") with exchange bonuses & instant cashback!");
+                  window.open(`https://api.whatsapp.com/send?text=${text}%20${encodeURIComponent(window.location.href)}`, '_blank');
+                }}
+                className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
+                <MessageCircle className="w-5 h-5" />
+                <span>WhatsApp</span>
+              </button>
+              <button
+                onClick={() => {
+                  window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.href)}`, '_blank');
+                }}
+                className="bg-blue-600 hover:bg-blue-700 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
+                <Share2 className="w-5 h-5" />
+                <span>Facebook</span>
+              </button>
+              <button
+                onClick={() => {
+                  const text = encodeURIComponent("Claim 50%–80% monthly subsidy on 108+ LED TVs at Sainex LED TV Manufacturing Point!");
+                  window.open(`https://twitter.com/intent/tweet?text=${text}&url=${encodeURIComponent(window.location.href)}`, '_blank');
+                }}
+                className="bg-sky-500 hover:bg-sky-600 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
+                <ArrowRight className="w-5 h-5" />
+                <span>Twitter / X</span>
+              </button>
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(window.location.href);
+                  alert("Portal link copied to clipboard successfully!");
+                }}
+                className="bg-slate-800 hover:bg-slate-900 text-white font-bold p-3 rounded-xl text-xs flex flex-col items-center justify-center space-y-1 transition shadow">
+                <Check className="w-5 h-5" />
+                <span>Copy Link</span>
+              </button>
             </div>
           </div>
         </div>

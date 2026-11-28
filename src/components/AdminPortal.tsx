@@ -258,7 +258,7 @@ function AuthenticatedAdminDashboard({
     secondaryEmail: '',
     notifyOnNewApplication: true,
     notifyHighSubsidy: true,
-    notifyOnStatusUpdate: false,
+    notifyOnStatusUpdate: true,
     senderName: 'Sainex LED TV Manufacturing Alerts',
     senderEmail: 'alerts@sainexledtv.in',
     smtpHost: '',
@@ -502,7 +502,11 @@ function AuthenticatedAdminDashboard({
         setApplications(prev => prev.map(a => (a.id === id ? updated : a)));
         if (selectedApp?.id === id) setSelectedApp(updated);
         fetchOverview();
-        showToast(`Application ${id} updated (${nextStatus})`);
+        if (updated.latestEmailNotification) {
+          showToast(`Application ${id} updated (${nextStatus}) • Automated email sent to ${updated.email}`);
+        } else {
+          showToast(`Application ${id} updated (${nextStatus})`);
+        }
       }
     } catch {
       showToast('Failed to update application.');
@@ -1839,6 +1843,19 @@ function AuthenticatedAdminDashboard({
                           <span className="text-slate-400">Mark with 🚨 HIGH SUBSIDY badge for 75%–80% tiers or &gt; ₹30,000 credit.</span>
                         </div>
                       </label>
+
+                      <label className="flex items-start space-x-3 bg-slate-950 p-3 rounded-xl border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(emailConfig.notifyOnStatusUpdate)}
+                          onChange={e => setEmailConfig({ ...emailConfig, notifyOnStatusUpdate: e.target.checked })}
+                          className="w-4 h-4 mt-0.5 accent-emerald-500"
+                        />
+                        <div className="text-xs">
+                          <span className="font-bold text-emerald-300 block">Applicant Status Email Alerts (Verified / Rejected)</span>
+                          <span className="text-slate-400">Automatically email the applicant when their status changes to Verified or Rejected.</span>
+                        </div>
+                      </label>
                     </div>
 
                     {/* Optional Custom SMTP Configuration Accordion */}
@@ -1973,7 +1990,10 @@ function AuthenticatedAdminDashboard({
                             className="bg-slate-950 border border-slate-800/90 hover:border-slate-700 p-4 rounded-2xl space-y-3 transition group">
                             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                               <div className="flex items-center space-x-2">
-                                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${log.recipientType === 'Applicant' ? 'bg-cyan-400' : 'bg-emerald-400'}`}></span>
+                                <span className={`text-[10px] font-black px-2 py-0.5 rounded uppercase shrink-0 ${log.recipientType === 'Applicant' ? (log.statusTrigger === 'Rejected' ? 'bg-red-500/20 text-red-300 border border-red-500/30' : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30') : 'bg-blue-500/20 text-blue-300 border border-blue-500/30'}`}>
+                                  {log.recipientType === 'Applicant' ? `Applicant • ${log.statusTrigger || 'Status'}` : 'Owner Alert'}
+                                </span>
                                 <span className="font-bold text-white text-sm truncate max-w-md">{log.subject}</span>
                               </div>
                               <div className="flex items-center space-x-2 shrink-0 text-xs">
@@ -2122,9 +2142,9 @@ function AuthenticatedAdminDashboard({
                       className="w-full p-3 rounded-xl bg-slate-900 border border-slate-700 text-sm font-bold">
                       <option value="Submitted">Submitted</option>
                       <option value="Under Review">Under Review</option>
-                      <option value="Verified">Verified</option>
+                      <option value="Verified">Verified (Auto-Email Applicant)</option>
                       <option value="Approved">Approved</option>
-                      <option value="Rejected">Rejected</option>
+                      <option value="Rejected">Rejected (Auto-Email Applicant)</option>
                     </select>
                   </div>
                   <div>

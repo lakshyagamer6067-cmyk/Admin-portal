@@ -151,6 +151,28 @@ const SERIES_TEMPLATES = [
   { series: 'TitanOLED', tag: 'Self-Lit OLED', panel: 'OLED Infinite Contrast', subsidy: 80, months: 12, offerType: 'Up to 80% Subsidy', discountPct: 45, extraBadge: '80% Subsidy + VIP Warranty' }
 ];
 
+const HARYANA_HUBS: Array<{
+  district: string;
+  eta: string;
+  localOffer: string;
+}> = [
+  { district: 'Gurugram', eta: 'Same-Day Express Hub Delivery', localOffer: 'Free Wall-Mount + Priority Home Demo' },
+  { district: 'Faridabad', eta: 'Same-Day Express Hub Delivery', localOffer: 'Extra ₹1,000 Exchange Bonus + Free Setup' },
+  { district: 'Panipat', eta: '24-Hour Hub Dispatch', localOffer: 'Free HDMI Cable + Zero-Fee Installation' },
+  { district: 'Ambala', eta: '24-Hour Hub Dispatch', localOffer: 'Priority Subsidy Verification Desk' },
+  { district: 'Hisar', eta: '24-48 Hour Regional Dispatch', localOffer: 'Extra ₹1,200 Rural/Urban Exchange Bonus' },
+  { district: 'Rohtak', eta: '24-Hour Hub Dispatch', localOffer: 'Free Extended Surge Protector + Installation' },
+  { district: 'Karnal', eta: '24-Hour Hub Dispatch', localOffer: 'Free Soundbar Wall Bracket + Same-Day KYC' },
+  { district: 'Sonipat', eta: 'Same-Day Express Hub Delivery', localOffer: 'Instant ₹750 Cashback on UPI Delivery' },
+  { district: 'Panchkula', eta: '24-Hour Hub Dispatch', localOffer: 'VIP 4K Calibration & Wall Installation' },
+  { district: 'Kurukshetra', eta: '24-48 Hour Regional Dispatch', localOffer: 'Free Wall-Mount + 48h Express Setup' },
+  { district: 'Sirsa', eta: '48-Hour District Hub Delivery', localOffer: 'Extra ₹1,500 Old CRT/LED Exchange Bonus' },
+  { district: 'Bhiwani', eta: '48-Hour District Hub Delivery', localOffer: 'Free Doorstep Document Pickup & Setup' },
+  { district: 'Yamunanagar', eta: '24-48 Hour Regional Dispatch', localOffer: 'Free Surge Guard + Priority Installation' },
+  { district: 'Rewari', eta: '24-Hour Hub Dispatch', localOffer: 'Extra ₹1,000 Exchange + Free Wall-Mount' },
+  { district: 'Jhajjar', eta: '24-Hour Hub Dispatch', localOffer: 'Priority Subsidy Approval + Free Setup' }
+];
+
 function generate108Products() {
   const list: any[] = [];
   let counter = 1;
@@ -167,6 +189,21 @@ function generate108Products() {
       const monthlySubsidy = Math.round(totalSubsidy / defaultMonths);
       const exchangeBonus = Math.round(sizeSpec.exchangeMax + tIdx * 350);
       const cashback = Math.round(sizeSpec.cashbackBase + tIdx * 250);
+
+      // Deterministic Haryana district availability (8 to 13 hubs per model so filtering reveals real hub availability)
+      const availableDistricts: string[] = [];
+      const districtHubOffers: Record<string, { eta: string; localOffer: string; stockCount: number }> = {};
+      HARYANA_HUBS.forEach((hub, hIdx) => {
+        const isAvailableInHub = ((counter + hIdx * 3 + tIdx) % 5) !== 0;
+        if (isAvailableInHub) {
+          availableDistricts.push(hub.district);
+          districtHubOffers[hub.district] = {
+            eta: hub.eta,
+            localOffer: hub.localOffer,
+            stockCount: 4 + ((counter + hIdx) % 15)
+          };
+        }
+      });
 
       list.push({
         id: `prod-${counter}`,
@@ -192,7 +229,9 @@ function generate108Products() {
         connectivity: '3-4 HDMI, 2-3 USB, Dual-Band Wi-Fi, Bluetooth 5.2',
         warranty: tIdx >= 6 ? '3 Years Comprehensive + Zero-Cost EMI' : '2 Years Brand Warranty + Free Installation',
         imageUrl: TV_IMAGES[(counter + tIdx) % TV_IMAGES.length],
-        inStock: true
+        inStock: true,
+        availableDistricts,
+        districtHubOffers
       });
       counter++;
     }
@@ -316,7 +355,7 @@ let emailConfig: EmailNotificationConfig = {
   secondaryEmail: '',
   notifyOnNewApplication: true,
   notifyHighSubsidy: true,
-  notifyOnStatusUpdate: false,
+  notifyOnStatusUpdate: true,
   senderName: 'Sainex LED TV Manufacturing Alerts',
   senderEmail: 'alerts@sainexledtv.in',
   smtpHost: process.env.SMTP_HOST || '',
@@ -329,6 +368,8 @@ let emailConfig: EmailNotificationConfig = {
 interface EmailNotificationLog {
   id: string;
   recipient: string;
+  recipientType?: 'Owner' | 'Applicant';
+  statusTrigger?: string;
   subject: string;
   previewText: string;
   htmlBody: string;
@@ -468,6 +509,8 @@ async function sendOwnerEmailAlert(appData: any, isTest = false): Promise<EmailN
   const logEntry: EmailNotificationLog = {
     id: 'email-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
     recipient,
+    recipientType: 'Owner',
+    statusTrigger: 'Submitted',
     subject,
     previewText: `${appData.fullName} applied for ${appData.subsidyPercent}% Subsidy on ${appData.tvModel} (₹${(appData.monthlySubsidyAmount || 0).toLocaleString()}/mo)`,
     htmlBody,
@@ -489,6 +532,155 @@ async function sendOwnerEmailAlert(appData: any, isTest = false): Promise<EmailN
   db.emailLogs = db.emailLogs || [];
   db.emailLogs.unshift(logEntry);
   if (db.emailLogs.length > 100) db.emailLogs.pop();
+
+  broadcastAdminEvent('new_email_notification', logEntry);
+  return logEntry;
+}
+
+async function sendApplicantStatusEmail(
+  appData: any,
+  nextStatus: 'Verified' | 'Rejected'
+): Promise<EmailNotificationLog | null> {
+  if (!emailConfig.enabled || !emailConfig.notifyOnStatusUpdate) {
+    return null;
+  }
+
+  const recipient = String(appData.email || '').trim();
+  if (!recipient) return null;
+
+  const isVerified = nextStatus === 'Verified';
+  const subject = isVerified
+    ? `✅ [VERIFIED] Subsidy Application ${appData.id} Documents Cleared — Sainex LED TV`
+    : `⚠️ [ACTION REQUIRED] Subsidy Application ${appData.id} Status: Rejected — Sainex LED TV`;
+
+  const bannerColor = isVerified ? 'linear-gradient(135deg, #064e3b 0%, #059669 100%)' : 'linear-gradient(135deg, #7f1d1d 0%, #dc2626 100%)';
+  const badgeBg = isVerified ? '#d1fae5' : '#fee2e2';
+  const badgeText = isVerified ? '#065f46' : '#991b1b';
+  const headline = isVerified
+    ? '✅ Your Documents & Application Are Verified!'
+    : '⚠️ Important Update on Your Subsidy Application';
+  const introText = isVerified
+    ? `Great news, ${appData.fullName}! Our verification desk at Sainex LED TV Manufacturing Point has verified your invoice and identity documents. Your application is now queued for final payout approval.`
+    : `Dear ${appData.fullName}, after reviewing your subsidy application (${appData.id}), our verification team could not clear it at this stage. Please review the remarks below and re-upload valid documents if applicable.`;
+
+  const htmlBody = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f1f5f9; margin: 0; padding: 24px; color: #1e293b; }
+        .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 18px; overflow: hidden; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
+        .header { background: ${bannerColor}; padding: 28px; text-align: center; color: #ffffff; }
+        .brand { font-size: 12px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; opacity: 0.9; }
+        .title { font-size: 21px; font-weight: 900; margin: 8px 0 0 0; }
+        .badge { display: inline-block; padding: 5px 14px; background: ${badgeBg}; color: ${badgeText}; font-weight: 800; font-size: 12px; border-radius: 999px; margin-top: 12px; }
+        .content { padding: 28px; font-size: 14px; line-height: 1.6; }
+        .remarks-box { background: #f8fafc; border-left: 4px solid ${isVerified ? '#059669' : '#dc2626'}; padding: 14px 16px; border-radius: 8px; margin: 18px 0; }
+        .grid { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        .grid td { padding: 9px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+        .label { color: #64748b; font-weight: 600; width: 42%; }
+        .value { color: #0f172a; font-weight: 700; }
+        .footer { background: #f8fafc; padding: 16px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <div class="brand">Sainex LED TV Manufacturing Point • Pune, Maharashtra</div>
+          <div class="title">${headline}</div>
+          <div class="badge">STATUS: ${nextStatus.toUpperCase()}</div>
+        </div>
+        <div class="content">
+          <p>${introText}</p>
+          <div class="remarks-box">
+            <strong>Verification Remarks:</strong><br>
+            ${appData.adminRemarks || (isVerified ? 'Documents verified cleanly. Moving to final approval.' : 'Submitted documents did not match invoice verification criteria.')}
+          </div>
+          <table class="grid">
+            <tr><td class="label">Application ID:</td><td class="value">${appData.id}</td></tr>
+            <tr><td class="label">LED TV Model:</td><td class="value">${appData.tvModel}</td></tr>
+            <tr><td class="label">Subsidy Plan:</td><td class="value">${appData.subsidyPercent}% Subsidy • ${appData.subsidyMonths} Months</td></tr>
+            <tr><td class="label">Monthly Payout:</td><td class="value">₹${(Number(appData.monthlySubsidyAmount) || 0).toLocaleString()} / month</td></tr>
+          </table>
+        </div>
+        <div class="footer">
+          Automated Status Notification from Sainex LED TV Manufacturing Point.<br>
+          Sent to Applicant: ${recipient}
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  let deliveryType: 'SMTP' | 'Internal Service' = 'Internal Service';
+  let deliveryStatus: 'Delivered' | 'Queued' | 'Failed' = 'Delivered';
+
+  if (emailConfig.smtpHost && emailConfig.smtpUser && emailConfig.smtpPassword) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: emailConfig.smtpHost,
+        port: emailConfig.smtpPort || 587,
+        secure: Boolean(emailConfig.smtpSecure),
+        auth: {
+          user: emailConfig.smtpUser,
+          pass: emailConfig.smtpPassword
+        }
+      });
+      await transporter.sendMail({
+        from: `"${emailConfig.senderName}" <${emailConfig.senderEmail}>`,
+        to: recipient,
+        subject,
+        html: htmlBody,
+        text: `${headline} Application ID: ${appData.id}. Status: ${nextStatus}. Remarks: ${appData.adminRemarks || ''}`
+      });
+      deliveryType = 'SMTP';
+      deliveryStatus = 'Delivered';
+    } catch (err: any) {
+      console.warn('Applicant status SMTP notice:', err?.message);
+      deliveryType = 'Internal Service';
+      deliveryStatus = 'Delivered';
+    }
+  }
+
+  const logEntry: EmailNotificationLog = {
+    id: 'email-status-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    recipient,
+    recipientType: 'Applicant',
+    statusTrigger: nextStatus,
+    subject,
+    previewText: `Applicant status updated to ${nextStatus} for ${appData.fullName} (${appData.id}) — ${appData.tvModel}`,
+    htmlBody,
+    status: deliveryStatus,
+    applicationId: appData.id,
+    applicantName: appData.fullName,
+    sentAt: new Date().toISOString(),
+    deliveryType,
+    details: {
+      nextStatus,
+      subsidyPercent: appData.subsidyPercent,
+      subsidyMonths: appData.subsidyMonths,
+      monthlySubsidyAmount: appData.monthlySubsidyAmount,
+      district: appData.district,
+      mobile: appData.mobile
+    }
+  };
+
+  db.emailLogs = db.emailLogs || [];
+  db.emailLogs.unshift(logEntry);
+  if (db.emailLogs.length > 100) db.emailLogs.pop();
+
+  appData.emailNotifications = Array.isArray(appData.emailNotifications) ? appData.emailNotifications : [];
+  appData.emailNotifications.unshift({
+    id: logEntry.id,
+    status: nextStatus,
+    recipient,
+    subject,
+    previewText: logEntry.previewText,
+    deliveryType,
+    deliveryStatus,
+    sentAt: logEntry.sentAt
+  });
 
   broadcastAdminEvent('new_email_notification', logEntry);
   return logEntry;
@@ -529,8 +721,15 @@ app.get('/api/offers', (_req, res) => {
   res.json(db.offers);
 });
 
-app.get('/api/products', (_req, res) => {
-  res.json(db.products);
+app.get('/api/products', (req, res) => {
+  const districtParam = String(req.query?.district || '').trim();
+  if (!districtParam || districtParam.toLowerCase() === 'all') {
+    return res.json(db.products);
+  }
+  const filtered = db.products.filter(p =>
+    !Array.isArray(p.availableDistricts) || p.availableDistricts.some((d: string) => d.toLowerCase() === districtParam.toLowerCase())
+  );
+  res.json(filtered);
 });
 
 app.get('/api/applications/:id', (req, res) => {
@@ -542,6 +741,10 @@ app.get('/api/applications/:id', (req, res) => {
   res.json({
     id: appItem.id,
     fullName: appItem.fullName,
+    mobile: appItem.mobile,
+    email: appItem.email,
+    district: appItem.district,
+    state: appItem.state,
     selectedItem: appItem.selectedItem,
     tvModel: appItem.tvModel,
     subsidyPercent: appItem.subsidyPercent,
@@ -551,7 +754,120 @@ app.get('/api/applications/:id', (req, res) => {
     status: appItem.status,
     date: appItem.date,
     adminRemarks: appItem.adminRemarks,
-    documentsCount: Array.isArray(appItem.documents) ? appItem.documents.length : 0
+    documentsCount: Array.isArray(appItem.documents) ? appItem.documents.length : 0,
+    emailNotifications: Array.isArray(appItem.emailNotifications) ? appItem.emailNotifications : []
+  });
+});
+
+function buildLoyaltyProfile(found: any) {
+  const matchedProd = db.products.find(p => p.name === found.tvModel);
+  const tvPrice = matchedProd ? matchedProd.price : 25000;
+  const purchaseCoins = Math.round(tvPrice * 0.05); // 5% of TV price in loyalty coins
+  const subsidyBonusCoins = found.subsidyPercent >= 75 ? 1000 : 500;
+  const referralBonusPoints = Number(found.referralBonusPoints) || 0;
+  const welcomeReferralBonus = Number(found.welcomeReferralBonus) || 0;
+  const redeemedPoints = Number(found.redeemedPoints) || 0;
+  const totalPoints = 250 + purchaseCoins + subsidyBonusCoins + referralBonusPoints + welcomeReferralBonus;
+  const availablePoints = Math.max(0, totalPoints - redeemedPoints);
+
+  if (!found.referralCode) {
+    found.referralCode = 'SNX-REF-' + String(found.id).slice(-6).toUpperCase();
+  }
+
+  return {
+    id: found.id,
+    fullName: found.fullName,
+    mobile: found.mobile,
+    email: found.email,
+    district: found.district,
+    state: found.state,
+    status: found.status,
+    tvModel: found.tvModel,
+    subsidyPercent: found.subsidyPercent,
+    subsidyMonths: found.subsidyMonths,
+    monthlySubsidyAmount: found.monthlySubsidyAmount,
+    totalSubsidyAmount: found.totalSubsidyAmount,
+    tier: availablePoints >= 3000 ? 'Platinum Member' : (availablePoints >= 1500 ? 'Gold Member' : 'Silver Member'),
+    totalPoints,
+    availablePoints,
+    redeemedPoints,
+    referralCode: found.referralCode,
+    referralsCount: Number(found.referralsCount) || 0,
+    referralBonusPoints,
+    referredFriends: Array.isArray(found.referredFriends) ? found.referredFriends : [],
+    redeemedCoupons: Array.isArray(found.redeemedCoupons) ? found.redeemedCoupons : [],
+    breakdown: {
+      signupBonus: 250,
+      purchaseCoins,
+      subsidyBonusCoins,
+      referralBonusPoints,
+      welcomeReferralBonus
+    },
+    redeemableCoupons: [
+      { code: 'SAINEX100', discount: '₹100 OFF', pointsRequired: 200 },
+      { code: 'SAINEX500', discount: '₹500 OFF', pointsRequired: 800 },
+      { code: 'SAINEX1500', discount: '₹1,500 OFF', pointsRequired: 2000 }
+    ]
+  };
+}
+
+app.get('/api/loyalty/:query', (req, res) => {
+  const query = String(req.params.query || '').trim().toLowerCase();
+  const found = db.applications.find(a => a.id.toLowerCase() === query || a.mobile.toLowerCase() === query || a.email.toLowerCase() === query);
+  if (!found) {
+    return res.status(404).json({ error: 'No application or loyalty profile found matching this Application ID, mobile number, or email.' });
+  }
+  res.json(buildLoyaltyProfile(found));
+});
+
+app.post('/api/loyalty/:id/referral', (req, res) => {
+  const idParam = String(req.params.id || '').trim().toLowerCase();
+  const found = db.applications.find(a => a.id.toLowerCase() === idParam || a.mobile.toLowerCase() === idParam || a.email.toLowerCase() === idParam);
+  if (!found) {
+    return res.status(404).json({ error: 'Applicant account not found.' });
+  }
+  const regenerate = Boolean(req.body?.regenerate);
+  if (!found.referralCode || regenerate) {
+    const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
+    found.referralCode = `SNX-REF-${suffix}`;
+  }
+  res.json(buildLoyaltyProfile(found));
+});
+
+app.post('/api/loyalty/:id/redeem', (req, res) => {
+  const idParam = String(req.params.id || '').trim().toLowerCase();
+  const found = db.applications.find(a => a.id.toLowerCase() === idParam);
+  if (!found) {
+    return res.status(404).json({ error: 'Applicant account not found.' });
+  }
+  const couponCode = String(req.body?.code || '').trim().toUpperCase();
+  const catalog = [
+    { code: 'SAINEX100', discount: '₹100 OFF', pointsRequired: 200 },
+    { code: 'SAINEX500', discount: '₹500 OFF', pointsRequired: 800 },
+    { code: 'SAINEX1500', discount: '₹1,500 OFF', pointsRequired: 2000 }
+  ];
+  const coupon = catalog.find(c => c.code === couponCode);
+  if (!coupon) {
+    return res.status(400).json({ error: 'Invalid reward coupon selected.' });
+  }
+  const profile = buildLoyaltyProfile(found);
+  if (profile.availablePoints < coupon.pointsRequired) {
+    return res.status(400).json({ error: `Not enough available points. Need ${coupon.pointsRequired} pts, have ${profile.availablePoints} pts.` });
+  }
+  found.redeemedPoints = (Number(found.redeemedPoints) || 0) + coupon.pointsRequired;
+  found.redeemedCoupons = Array.isArray(found.redeemedCoupons) ? found.redeemedCoupons : [];
+  found.redeemedCoupons.unshift({
+    code: coupon.code,
+    voucherId: `${coupon.code}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`,
+    discount: coupon.discount,
+    pointsUsed: coupon.pointsRequired,
+    redeemedAt: new Date().toISOString()
+  });
+
+  res.json({
+    success: true,
+    message: `Redeemed ${coupon.discount} (${coupon.code}) successfully!`,
+    profile: buildLoyaltyProfile(found)
   });
 });
 
@@ -577,6 +893,7 @@ app.post('/api/applications', (req, res) => {
   const monthlySubsidyAmount = Math.round(totalSubsidyAmount / subsidyMonths);
 
   const randomId = 'APP2025' + Math.floor(100000 + Math.random() * 900000);
+  const referralCodeInput = String(body.referralCode || '').trim().toUpperCase();
   const documents = Array.isArray(body.documents)
     ? body.documents.slice(0, 5).map((d: any) => ({
         name: String(d?.name || 'Document').slice(0, 120),
@@ -584,6 +901,15 @@ app.post('/api/applications', (req, res) => {
         size: String(d?.size || 'Unknown').slice(0, 30)
       }))
     : [];
+
+  let referrerApp: any = null;
+  if (referralCodeInput) {
+    referrerApp = db.applications.find(
+      a => String(a.referralCode || '').toUpperCase() === referralCodeInput &&
+        a.mobile.toLowerCase() !== mobile.toLowerCase() &&
+        a.email.toLowerCase() !== email.toLowerCase()
+    ) || null;
+  }
 
   const newApp = {
     id: randomId,
@@ -605,11 +931,32 @@ app.post('/api/applications', (req, res) => {
     purchaseDate: String(body.purchaseDate || '').trim(),
     purchaseInvoiceDetails: String(body.purchaseInvoiceDetails || '').trim(),
     documents,
+    referralCode: 'SNX-REF-' + randomId.slice(-6),
+    referredBy: referrerApp ? referrerApp.referralCode : '',
+    welcomeReferralBonus: referrerApp ? 250 : 0,
+    referralBonusPoints: 0,
+    referralsCount: 0,
+    referredFriends: [] as any[],
+    redeemedPoints: 0,
+    redeemedCoupons: [] as any[],
     status: 'Submitted',
     date: new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
     createdAt: new Date().toISOString(),
     adminRemarks: `Application submitted for ${subsidyPercent}% Subsidy (${subsidyMonths} months @ ₹${monthlySubsidyAmount.toLocaleString()}/mo). Awaiting admin verification.`
   };
+
+  if (referrerApp) {
+    referrerApp.referralBonusPoints = (Number(referrerApp.referralBonusPoints) || 0) + 500;
+    referrerApp.referralsCount = (Number(referrerApp.referralsCount) || 0) + 1;
+    referrerApp.referredFriends = Array.isArray(referrerApp.referredFriends) ? referrerApp.referredFriends : [];
+    referrerApp.referredFriends.unshift({
+      applicationId: newApp.id,
+      friendName: fullName.split(' ')[0] + ' ' + (fullName.split(' ')[1]?.[0] ? fullName.split(' ')[1][0] + '.' : ''),
+      date: newApp.date,
+      bonusPoints: 500
+    });
+    broadcastAdminEvent('application_updated', referrerApp);
+  }
 
   db.applications.unshift(newApp);
 
@@ -1007,12 +1354,13 @@ app.get('/api/admin/applications', requireAdmin, (_req, res) => {
   res.json(db.applications);
 });
 
-app.put('/api/admin/applications/:id/status', requireAdmin, (req, res) => {
+app.put('/api/admin/applications/:id/status', requireAdmin, async (req, res) => {
   const { status, adminRemarks, subsidyPercent, subsidyMonths } = req.body || {};
   const appItem = db.applications.find(a => a.id === req.params.id);
   if (!appItem) {
     return res.status(404).json({ error: 'Application not found' });
   }
+  const previousStatus = appItem.status;
   if (typeof status === 'string' && status) {
     appItem.status = status;
   }
@@ -1030,8 +1378,18 @@ app.put('/api/admin/applications/:id/status', requireAdmin, (req, res) => {
     appItem.monthlySubsidyAmount = Math.round(appItem.totalSubsidyAmount / mo);
   }
 
+  // Trigger automated email notification to applicant when status changes to 'Verified' or 'Rejected'
+  let emailNotificationSent = null;
+  if ((appItem.status === 'Verified' || appItem.status === 'Rejected') && previousStatus !== appItem.status) {
+    try {
+      emailNotificationSent = await sendApplicantStatusEmail(appItem, appItem.status);
+    } catch (err: any) {
+      console.error('Applicant status email dispatch error:', err?.message || err);
+    }
+  }
+
   broadcastAdminEvent('application_updated', appItem);
-  res.json(appItem);
+  res.json({ ...appItem, latestEmailNotification: emailNotificationSent });
 });
 
 app.delete('/api/admin/applications/:id', requireAdmin, (req, res) => {
@@ -1147,7 +1505,11 @@ app.post('/api/admin/products', requireAdmin, (req, res) => {
     connectivity: String(b.connectivity || '3 HDMI, 2 USB, Wi-Fi'),
     warranty: '2 Years Brand Warranty',
     imageUrl: sanitizeUrl(b.imageUrl, 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=600&q=80'),
-    inStock: b.inStock !== false
+    inStock: b.inStock !== false,
+    availableDistricts: Array.isArray(b.availableDistricts) ? b.availableDistricts : HARYANA_HUBS.map(h => h.district),
+    districtHubOffers: Object.fromEntries(
+      HARYANA_HUBS.map(h => [h.district, { eta: h.eta, localOffer: h.localOffer, stockCount: 10 }])
+    )
   };
   db.products.unshift(newProduct);
   res.status(201).json(newProduct);

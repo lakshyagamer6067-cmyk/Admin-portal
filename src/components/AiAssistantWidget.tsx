@@ -13,6 +13,7 @@ interface AiAssistantWidgetProps {
   brandName: string;
   currentRoute: string;
   onNavigate: (route: any) => void;
+  openTrigger?: number;
 }
 
 const QUICK_PROMPTS = [
@@ -22,8 +23,14 @@ const QUICK_PROMPTS = [
   'Application track ya documents upload kaise kare?'
 ];
 
-export default function AiAssistantWidget({ brandName, currentRoute, onNavigate }: AiAssistantWidgetProps) {
+export default function AiAssistantWidget({ brandName, currentRoute, onNavigate, openTrigger }: AiAssistantWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
+
+  useEffect(() => {
+    if (openTrigger && openTrigger > 0) {
+      setIsOpen(true);
+    }
+  }, [openTrigger]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([
