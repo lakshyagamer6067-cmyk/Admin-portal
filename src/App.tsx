@@ -3,7 +3,7 @@ import {
   Tv, ShieldCheck, Tag, Search, Phone, Mail, MapPin,
   CheckCircle2, Clock, ChevronRight, Menu, X, ArrowRight, Upload,
   Check, RefreshCw, HelpCircle, Sparkles, FileText, Percent, Calendar,
-  Repeat, Gift, ChevronLeft, Calculator, Lock
+  Repeat, Gift, ChevronLeft, Calculator, Lock, Star, Quote, ThumbsUp, Award
 } from 'lucide-react';
 import AdminPortal from './components/AdminPortal';
 import AiAssistantWidget from './components/AiAssistantWidget';
@@ -186,6 +186,7 @@ export default function App() {
     { key: 'products', label: siteConfig.navLabels?.products || 'All 108 TVs', visible: siteConfig.navVisibility?.products !== false },
     { key: 'eligibility', label: siteConfig.navLabels?.eligibility || 'Subsidy Calculator', visible: siteConfig.navVisibility?.eligibility !== false },
     { key: 'apply', label: siteConfig.navLabels?.apply || 'Apply Now', visible: siteConfig.navVisibility?.apply !== false },
+    { key: 'documents', label: 'Documents Required', visible: true },
     { key: 'track', label: siteConfig.navLabels?.track || 'Track', visible: siteConfig.navVisibility?.track !== false },
     { key: 'contact', label: siteConfig.navLabels?.contact || 'Contact', visible: siteConfig.navVisibility?.contact !== false },
   ];
@@ -820,6 +821,56 @@ function HomePage({
           </div>
         </section>
       )}
+
+      {/* Frequently Asked Questions (FAQ) Section */}
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10">
+        <div className="text-center max-w-2xl mx-auto mb-12">
+          <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">Common Questions & Answers</span>
+          <h2 className="text-3xl font-black text-[#071B3A] mt-1">Frequently Asked Questions</h2>
+          <p className="text-slate-600 text-sm mt-2">Everything you need to know about Sainex LED TV 50%–80% monthly subsidy plans, eligibility, and application steps.</p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto">
+          {[
+            {
+              q: 'What is the Sainex 50%–80% monthly subsidy program?',
+              a: 'Sainex LED TV Manufacturing Point (Pune, Maharashtra) offers direct factory-direct subsidy ranging from 50% to 80% on 108+ LED, QLED, and OLED TVs (24" to 85"), credited in convenient monthly installments over 8 to 12 months.'
+            },
+            {
+              q: 'Who is eligible to apply for the subsidy and offers?',
+              a: 'All customers across Maharashtra (Pune, Mumbai, Thane, Nagpur, etc.) and surrounding regions purchasing an eligible Sainex LED TV model can apply instantly online by submitting their purchase invoice and address proof.'
+            },
+            {
+              q: 'How do I choose between 8 and 12 months monthly payout?',
+              a: 'During the application or when using our Subsidy Calculator, you can select any payout duration between 8 and 12 months. Our system automatically computes your exact ₹/month credit.'
+            },
+            {
+              q: 'Can I combine old TV exchange bonus with the monthly subsidy?',
+              a: 'Yes! You can trade in your old CRT, LCD, or LED TV to receive an additional exchange bonus up to ₹15,000 on top of your 50%–80% subsidy and festive discounts.'
+            },
+            {
+              q: 'How long does application verification and status tracking take?',
+              a: 'Applications submitted with a valid purchase invoice and ID proof are verified within 24 to 48 hours. You can track live status and monthly schedule using your unique Application ID.'
+            },
+            {
+              q: 'What documents are required for successful approval?',
+              a: 'You need to upload your purchase invoice (showing TV model and purchase date), address proof (Aadhaar, utility bill, or voter ID), and ID/exchange proof if opting for old TV trade-in.'
+            }
+          ].map((faq, i) => (
+            <div key={i} className="bg-white p-7 rounded-3xl shadow-lg border border-blue-50 space-y-2.5">
+              <h3 className="font-black text-[#071B3A] text-base sm:text-lg flex items-start space-x-3">
+                <span className="w-7 h-7 rounded-xl bg-blue-50 text-[#0757D5] font-black text-xs flex items-center justify-center shrink-0 mt-0.5">
+                  Q{i + 1}
+                </span>
+                <span>{faq.q}</span>
+              </h3>
+              <p className="text-slate-600 text-sm leading-relaxed pl-10">
+                {faq.a}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }
@@ -1832,9 +1883,9 @@ function ApplyPage({
 }
 
 // ----------------------------------------------------------------------
-// DOCUMENT UPLOAD PAGE
+// DOCUMENTS REQUIRED & UPLOAD PAGE
 // ----------------------------------------------------------------------
-function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute) => void }) {
+function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void }) {
   const [applicationId, setApplicationId] = useState('');
   const [selectedFiles, setSelectedFiles] = useState<Array<{ name: string; type: string; size: string }>>([]);
   const [statusMsg, setStatusMsg] = useState('');
@@ -1882,82 +1933,173 @@ function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute) => void })
     }
   };
 
+  const requiredDocumentsList = [
+    {
+      title: 'Purchase Invoice / Booking Slip',
+      desc: 'Original purchase invoice from Sainex LED TV Manufacturing Point or authorized dealer showing model name, serial number, and purchase date.',
+      icon: FileText,
+      badge: 'Mandatory',
+      formats: 'PDF, JPG, PNG (Max 5MB)'
+    },
+    {
+      title: 'Residential Address Proof',
+      desc: 'Aadhaar Card, Voter ID, Electricity Bill, or Ration Card showing residential address in Maharashtra.',
+      icon: MapPin,
+      badge: 'Mandatory',
+      formats: 'PDF, JPG, PNG (Max 5MB)'
+    },
+    {
+      title: 'Identity Proof (Applicant ID)',
+      desc: 'Government-issued photo ID such as Aadhaar Card, PAN Card, Driving License, or Passport.',
+      icon: ShieldCheck,
+      badge: 'Mandatory',
+      formats: 'PDF, JPG, PNG (Max 5MB)'
+    },
+    {
+      title: 'Old TV Exchange Proof (Optional)',
+      desc: 'Photograph or bill of your old CRT, LCD, or LED TV if applying for the exchange bonus up to ₹15,000.',
+      icon: Repeat,
+      badge: 'Optional (Exchange Deal)',
+      formats: 'JPG, PNG (Max 5MB)'
+    },
+    {
+      title: 'Bank Details / Passbook Copy',
+      desc: 'Canceled cheque or bank passbook front page for direct monthly subsidy credit installments over 8 to 12 months.',
+      icon: CheckCircle2,
+      badge: 'Required for Payout',
+      formats: 'PDF, JPG, PNG (Max 5MB)'
+    }
+  ];
+
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
-      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
-        <h1 className="text-3xl font-black text-[#071B3A]">Upload Documents</h1>
-        <p className="text-slate-600 text-sm mt-1">Securely upload purchase invoices, address proof, and ID proof for monthly subsidy verification.</p>
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
+      {/* Header */}
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50 space-y-2">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">Checklist & Document Verification</span>
+        <h1 className="text-3xl font-black text-[#071B3A]">Documents Required Before Application</h1>
+        <p className="text-slate-600 text-sm leading-relaxed">
+          Review this clear, icon-based checklist of required documents before starting your 50%–80% monthly subsidy application. Securely upload files below using your Application ID.
+        </p>
       </div>
 
-      <form onSubmit={handleUploadSubmit} className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100 space-y-8">
-        <div>
-          <label className="block text-sm font-bold text-[#071B3A] mb-2">Your Application ID *</label>
-          <input
-            type="text"
-            required
-            placeholder="Enter your Application ID"
-            value={applicationId}
-            onChange={e => setApplicationId(e.target.value)}
-            className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-bold text-sm"
-          />
+      {/* Dedicated Icon-Based Checklist Section */}
+      <div className="space-y-6">
+        <div className="flex items-center justify-between">
+          <h2 className="text-2xl font-black text-[#071B3A]">Official Document Checklist</h2>
+          <button
+            onClick={() => navigateTo('apply')}
+            className="bg-[#0757D5] hover:bg-blue-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl shadow transition flex items-center space-x-1.5">
+            <span>Start Subsidy Application</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
         </div>
 
-        <label className="border-2 border-dashed border-blue-300 bg-blue-50/50 rounded-3xl p-12 text-center space-y-4 block cursor-pointer hover:bg-blue-50 transition">
-          <div className="w-16 h-16 rounded-2xl bg-blue-100 text-[#0757D5] flex items-center justify-center mx-auto">
-            <Upload className="w-8 h-8" />
-          </div>
-          <div>
-            <h3 className="text-xl font-bold text-[#071B3A]">Click to choose files</h3>
-            <p className="text-slate-500 text-sm mt-1">Supported: JPG, PNG, PDF (Max 5MB each)</p>
-          </div>
-          <input
-            type="file"
-            multiple
-            accept=".pdf,.jpg,.jpeg,.png"
-            className="hidden"
-            onChange={e => handleFileSelect(e.target.files)}
-          />
-        </label>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {requiredDocumentsList.map((doc, idx) => {
+            const IconComponent = doc.icon;
+            return (
+              <div key={idx} className="bg-white p-7 rounded-3xl shadow-lg border border-blue-50 hover:border-blue-200 transition space-y-4 flex flex-col justify-between">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0757D5] flex items-center justify-center shadow-inner">
+                      <IconComponent className="w-6 h-6" />
+                    </div>
+                    <span className={`text-xs font-black px-3 py-1 rounded-xl ${doc.badge.includes('Mandatory') ? 'bg-amber-100 text-amber-900' : 'bg-blue-100 text-blue-900'}`}>
+                      {doc.badge}
+                    </span>
+                  </div>
+                  <h3 className="text-lg font-black text-[#071B3A]">{doc.title}</h3>
+                  <p className="text-slate-600 text-sm leading-relaxed">{doc.desc}</p>
+                </div>
 
-        {selectedFiles.length > 0 && (
-          <div className="bg-blue-50 border border-blue-200 p-4 rounded-2xl space-y-2 text-sm">
-            <span className="font-bold text-[#071B3A] block">Selected Files:</span>
-            {selectedFiles.map((f, idx) => (
-              <div key={idx} className="flex justify-between text-xs font-semibold text-slate-700">
-                <span>{f.name}</span>
-                <span>{f.size}</span>
+                <div className="pt-3 border-t border-slate-100 flex items-center justify-between text-xs font-semibold text-slate-500">
+                  <span>Accepted Formats:</span>
+                  <span className="text-[#0757D5] font-bold">{doc.formats}</span>
+                </div>
               </div>
-            ))}
-          </div>
-        )}
-
-        {statusMsg && (
-          <div className="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl flex items-center space-x-3 text-emerald-800 font-bold text-sm">
-            <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
-            <span>{statusMsg}</span>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div className="bg-red-50 border border-red-200 p-4 rounded-2xl text-red-700 font-semibold text-sm">
-            {errorMsg}
-          </div>
-        )}
-
-        <div className="flex flex-col sm:flex-row gap-4">
-          <button
-            type="submit"
-            className="flex-grow bg-[#0757D5] hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg transition">
-            Upload & Attach Documents
-          </button>
-          <button
-            type="button"
-            onClick={() => navigateTo('track')}
-            className="bg-slate-100 hover:bg-slate-200 text-[#0757D5] font-bold px-8 py-4 rounded-xl transition">
-            Track Application
-          </button>
+            );
+          })}
         </div>
-      </form>
+      </div>
+
+      {/* Document Upload Form */}
+      <div className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100 space-y-8">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">Secure Upload Portal</span>
+          <h2 className="text-2xl font-black text-[#071B3A] mt-1">Upload Documents With Application ID</h2>
+          <p className="text-slate-600 text-sm mt-1">Already applied? Enter your Application ID and attach your documents below.</p>
+        </div>
+
+        <form onSubmit={handleUploadSubmit} className="space-y-6">
+          <div>
+            <label className="block text-sm font-bold text-[#071B3A] mb-2">Your Application ID *</label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. SNX-2026-XXXX"
+              value={applicationId}
+              onChange={e => setApplicationId(e.target.value)}
+              className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-bold text-sm"
+            />
+          </div>
+
+          <label className="border-2 border-dashed border-blue-300 bg-blue-50/50 rounded-3xl p-12 text-center space-y-4 block cursor-pointer hover:bg-blue-50 transition">
+            <div className="w-16 h-16 rounded-2xl bg-blue-100 text-[#0757D5] flex items-center justify-center mx-auto">
+              <Upload className="w-8 h-8" />
+            </div>
+            <div>
+              <h3 className="text-xl font-bold text-[#071B3A]">Click to choose files</h3>
+              <p className="text-slate-500 text-sm mt-1">Supported: JPG, PNG, PDF (Max 5MB each)</p>
+            </div>
+            <input
+              type="file"
+              multiple
+              accept=".pdf,.jpg,.jpeg,.png"
+              className="hidden"
+              onChange={e => handleFileSelect(e.target.files)}
+            />
+          </label>
+
+          {selectedFiles.length > 0 && (
+            <div className="bg-blue-50 border border-blue-200 p-4 rounded-2xl space-y-2 text-sm">
+              <span className="font-bold text-[#071B3A] block">Selected Files:</span>
+              {selectedFiles.map((f, idx) => (
+                <div key={idx} className="flex justify-between text-xs font-semibold text-slate-700">
+                  <span>{f.name}</span>
+                  <span>{f.size}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {statusMsg && (
+            <div className="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl flex items-center space-x-3 text-emerald-800 font-bold text-sm">
+              <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div className="bg-red-50 border border-red-200 p-4 rounded-2xl text-red-700 font-semibold text-sm">
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-4">
+            <button
+              type="submit"
+              className="flex-grow bg-[#0757D5] hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg transition">
+              Upload & Attach Documents
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateTo('track')}
+              className="bg-slate-100 hover:bg-slate-200 text-[#0757D5] font-bold px-8 py-4 rounded-xl transition">
+              Track Application
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
   );
 }
@@ -2055,21 +2197,78 @@ function TrackPage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              {[
-                { title: 'Applied', date: appResult.date || '01 Nov', active: true },
-                { title: 'Verified', date: 'Checked', active: appResult.status === 'Verified' || appResult.status === 'Approved' },
-                { title: 'Approved', date: appResult.status === 'Approved' ? 'Cleared' : 'Pending', active: appResult.status === 'Approved' },
-                { title: 'Monthly Payout', date: appResult.status === 'Approved' ? `${appResult.subsidyMonths || 12} Mo Active` : 'Pending', active: appResult.status === 'Approved' }
-              ].map((step, idx) => (
-                <div key={idx} className={`p-4 rounded-2xl border ${step.active ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
-                  <div className="flex items-center space-x-2 font-bold text-sm">
-                    {step.active ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Clock className="w-4 h-4" />}
-                    <span>{step.title}</span>
-                  </div>
-                  <span className="block text-xs mt-1 font-semibold">{step.date}</span>
+            {/* Visual Milestone Progress Bar */}
+            <div className="bg-slate-900 text-white p-6 sm:p-8 rounded-3xl shadow-xl space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <span className="text-xs font-bold text-cyan-400 uppercase tracking-wider">Application Milestones</span>
+                  <h4 className="text-lg font-black mt-0.5">Subsidy Verification & Payout Progress</h4>
                 </div>
-              ))}
+                <span className="text-xs bg-cyan-500/20 text-cyan-300 font-bold px-3 py-1.5 rounded-xl border border-cyan-500/30 w-fit">
+                  {appResult.status === 'Approved' ? 'Milestone: Active Payout' : `Status: ${appResult.status}`}
+                </span>
+              </div>
+
+              {(() => {
+                const status = (appResult.status || '').toLowerCase();
+                const isVerified = status === 'verified' || status === 'approved';
+                const isApproved = status === 'approved';
+                const isScheduled = isApproved;
+                const isReleased = isApproved; // Active monthly schedule
+
+                const milestones = [
+                  { title: 'Document Verification', desc: 'Invoice & ID Check', done: isVerified, current: status === 'submitted' || status === 'under review' },
+                  { title: 'Approved', desc: 'Subsidy Tier Cleared', done: isApproved, current: isVerified && !isApproved },
+                  { title: 'Subsidy Scheduled', desc: `${appResult.subsidyMonths || 12} Mo Plan Set`, done: isScheduled, current: isApproved },
+                  { title: 'Payment Released', desc: `₹${(appResult.monthlySubsidyAmount || 0).toLocaleString()}/mo Active`, done: isReleased, current: isReleased }
+                ];
+
+                const completedCount = milestones.filter(m => m.done).length;
+                const progressPct = Math.round((completedCount / milestones.length) * 100);
+
+                return (
+                  <div className="space-y-6">
+                    {/* Progress Bar Track */}
+                    <div className="relative w-full bg-slate-800 h-3 rounded-full overflow-hidden">
+                      <div
+                        className="bg-gradient-to-r from-blue-500 via-cyan-400 to-emerald-400 h-full transition-all duration-700 rounded-full"
+                        style={{ width: `${Math.max(15, progressPct)}%` }}
+                      />
+                    </div>
+
+                    {/* Milestone Cards Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                      {milestones.map((m, idx) => {
+                        return (
+                          <div
+                            key={idx}
+                            className={`p-4 rounded-2xl border transition flex flex-col justify-between space-y-2 ${
+                              m.done
+                                ? 'bg-emerald-950/40 border-emerald-500/50 text-emerald-200'
+                                : m.current
+                                ? 'bg-blue-950/50 border-blue-400 text-blue-200 shadow-lg'
+                                : 'bg-slate-950/60 border-slate-800 text-slate-500'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black uppercase tracking-wider opacity-80">Step 0{idx + 1}</span>
+                              {m.done ? (
+                                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                              ) : (
+                                <Clock className="w-5 h-5 text-slate-500" />
+                              )}
+                            </div>
+                            <div>
+                              <h5 className="font-bold text-sm text-white">{m.title}</h5>
+                              <p className="text-xs mt-0.5 font-medium opacity-90">{m.desc}</p>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="bg-slate-50 p-6 rounded-2xl border">
@@ -2084,11 +2283,14 @@ function TrackPage() {
 }
 
 // ----------------------------------------------------------------------
-// CONTACT US PAGE
+// CONTACT US & FEEDBACK PAGE
 // ----------------------------------------------------------------------
 function ContactPage({ siteConfig }: { siteConfig: any }) {
   const [form, setForm] = useState({ name: '', email: '', mobile: '', message: '' });
   const [sent, setSent] = useState(false);
+
+  const [feedbackForm, setFeedbackForm] = useState({ name: '', rating: '5', feedback: '' });
+  const [feedbackSent, setFeedbackSent] = useState(false);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -2099,11 +2301,25 @@ function ContactPage({ siteConfig }: { siteConfig: any }) {
     }).then(() => setSent(true)).catch(() => setSent(true));
   };
 
+  const handleFeedbackSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    fetch('/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: feedbackForm.name,
+        email: 'feedback@sainexcustomer.in',
+        mobile: '',
+        message: `[Rating: ${feedbackForm.rating}/5 Stars] Feedback: ${feedbackForm.feedback}`
+      })
+    }).then(() => setFeedbackSent(true)).catch(() => setFeedbackSent(true));
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-12">
       <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
-        <h1 className="text-3xl font-black text-[#071B3A]">Contact Us</h1>
-        <p className="text-slate-600 text-sm mt-1">We are here to help you at Sainex LED TV Manufacturing Point, Pune, Maharashtra with 50%–80% monthly subsidies, exchange deals, and 108+ LED TV inquiries.</p>
+        <h1 className="text-3xl font-black text-[#071B3A]">Contact Us & Customer Feedback</h1>
+        <p className="text-slate-600 text-sm mt-1">We are here to help you at Sainex LED TV Manufacturing Point, Pune, Maharashtra with 50%–80% monthly subsidies, exchange deals, and 108+ LED TV inquiries. Share your feedback below!</p>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -2193,6 +2409,70 @@ function ContactPage({ siteConfig }: { siteConfig: any }) {
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Dedicated Customer Feedback & Rating Section at the Very Bottom */}
+      <div className="bg-gradient-to-br from-[#071B3A] to-[#0757D5] text-white p-8 lg:p-12 rounded-3xl shadow-xl space-y-6">
+        <div className="max-w-2xl">
+          <span className="bg-amber-400 text-[#071B3A] text-xs font-black px-3 py-1.5 rounded-lg uppercase tracking-wider">
+            We Value Your Experience
+          </span>
+          <h2 className="text-2xl lg:text-3xl font-black mt-2">Submit Your Customer Feedback</h2>
+          <p className="text-slate-200 text-sm mt-1">
+            Share your experience with Sainex LED TV Manufacturing Point, monthly subsidy plans, or delivery.
+          </p>
+        </div>
+
+        {feedbackSent ? (
+          <div className="bg-emerald-600 text-white p-6 rounded-2xl font-bold text-center">
+            Thank you! Your feedback has been received and logged in our quality assurance system.
+          </div>
+        ) : (
+          <form onSubmit={handleFeedbackSubmit} className="space-y-6 bg-white/10 backdrop-blur-md p-6 lg:p-8 rounded-2xl border border-white/20">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-cyan-200 mb-2">Your Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="Enter your name"
+                  value={feedbackForm.name}
+                  onChange={e => setFeedbackForm({ ...feedbackForm, name: e.target.value })}
+                  className="w-full p-4 rounded-xl bg-white/90 text-[#071B3A] text-sm font-semibold focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-cyan-200 mb-2">Rating (1 to 5 Stars) *</label>
+                <select
+                  value={feedbackForm.rating}
+                  onChange={e => setFeedbackForm({ ...feedbackForm, rating: e.target.value })}
+                  className="w-full p-4 rounded-xl bg-white/90 text-[#071B3A] text-sm font-bold focus:outline-none">
+                  <option value="5">★★★★★ (5/5 Stars - Excellent)</option>
+                  <option value="4">★★★★☆ (4/5 Stars - Very Good)</option>
+                  <option value="3">★★★☆☆ (3/5 Stars - Good)</option>
+                  <option value="2">★★☆☆☆ (2/5 Stars - Fair)</option>
+                  <option value="1">★☆☆☆☆ (1/5 Stars - Needs Improvement)</option>
+                </select>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-cyan-200 mb-2">Your Feedback / Review *</label>
+              <textarea
+                required
+                rows={3}
+                placeholder="Tell us about your LED TV model, monthly subsidy payout, or factory service..."
+                value={feedbackForm.feedback}
+                onChange={e => setFeedbackForm({ ...feedbackForm, feedback: e.target.value })}
+                className="w-full p-4 rounded-xl bg-white/90 text-[#071B3A] text-sm font-semibold focus:outline-none"
+              ></textarea>
+            </div>
+            <button
+              type="submit"
+              className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-8 py-4 rounded-xl shadow-lg transition text-base">
+              Submit Customer Feedback
+            </button>
+          </form>
+        )}
       </div>
     </div>
   );

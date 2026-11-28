@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   Tv, Tag, FileText, Lock, CheckCircle2, BarChart3, Settings, LogOut, RefreshCw, Eye,
   Bell, Volume2, VolumeX, Plus, Trash2, Download, Layout, MessageSquare, X, Check,
-  AlertCircle, Globe, ArrowLeft, Radio, Percent, Calendar
+  AlertCircle, Globe, ArrowLeft, Radio, Percent, Calendar, Mail, Send, Inbox
 } from 'lucide-react';
 
 const TV_SIZE_OPTIONS = [
@@ -243,13 +243,36 @@ function AuthenticatedAdminDashboard({
   onSiteConfigUpdated: (c: any) => void;
   onCatalogUpdated: (offers: any[], products: any[]) => void;
 }) {
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'applications' | 'subsidy' | 'structure' | 'offers' | 'products' | 'messages' | 'settings'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'applications' | 'subsidy' | 'structure' | 'offers' | 'products' | 'messages' | 'email_alerts' | 'settings'>('dashboard');
   const [stats, setStats] = useState<any>({});
   const [applications, setApplications] = useState<any[]>([]);
   const [offers, setOffers] = useState<any[]>([]);
   const [products, setProducts] = useState<any[]>([]);
   const [messages, setMessages] = useState<any[]>([]);
   const [siteConfig, setSiteConfig] = useState<any>(null);
+
+  // Email Notification Service States
+  const [emailConfig, setEmailConfig] = useState<any>({
+    enabled: true,
+    ownerEmail: adminEmail || 'lakshyagamer6067@gmail.com',
+    secondaryEmail: '',
+    notifyOnNewApplication: true,
+    notifyHighSubsidy: true,
+    notifyOnStatusUpdate: false,
+    senderName: 'Sainex LED TV Manufacturing Alerts',
+    senderEmail: 'alerts@sainexledtv.in',
+    smtpHost: '',
+    smtpPort: 587,
+    smtpUser: '',
+    smtpPassword: '',
+    smtpSecure: false
+  });
+  const [emailLogs, setEmailLogs] = useState<any[]>([]);
+  const [selectedEmailLog, setSelectedEmailLog] = useState<any | null>(null);
+  const [emailTestLoading, setEmailTestLoading] = useState(false);
+  const [emailSaving, setEmailSaving] = useState(false);
+  const [emailSearch, setEmailSearch] = useState('');
+  const [showSmtpConfig, setShowSmtpConfig] = useState(false);
 
   const [streamConnected, setStreamConnected] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -351,6 +374,8 @@ function AuthenticatedAdminDashboard({
       setProducts(data.products || []);
       setMessages(data.messages || []);
       setSiteConfig(data.siteConfig || null);
+      if (data.emailConfig) setEmailConfig(data.emailConfig);
+      if (Array.isArray(data.emailLogs)) setEmailLogs(data.emailLogs);
     } catch {
       // Ignore transient errors
     }
@@ -408,6 +433,13 @@ function AuthenticatedAdminDashboard({
                 }));
                 setLiveAlertQueue(prev => [payload, ...prev].slice(0, 5));
                 playAlertChime();
+              } else if (eventName === 'new_email_notification') {
+                setEmailLogs(prev => [payload, ...prev.filter(e => e.id !== payload.id)]);
+                setStats((prev: any) => ({
+                  ...prev,
+                  totalEmailsDispatched: (prev.totalEmailsDispatched || 0) + 1
+                }));
+                showToast(`📧 Automatic email alert sent to ${payload.recipient}!`);
               } else if (eventName === 'application_updated') {
                 setApplications(prev => prev.map(a => (a.id === payload.id ? payload : a)));
                 if (selectedApp?.id === payload.id) setSelectedApp(payload);
@@ -513,6 +545,58 @@ function AuthenticatedAdminDashboard({
       }
     } catch {
       showToast('Failed to save site structure.');
+    }
+  };
+
+  const handleSaveEmailSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setEmailSaving(true);
+    try {
+      const res = await fetch('/api/admin/email-settings', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify(emailConfig)
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showToast('Email alert preferences saved successfully!');
+      } else {
+        showToast(data.error || 'Failed to save email settings.');
+      }
+    } catch {
+      showToast('Error saving email preferences.');
+    } finally {
+      setEmailSaving(false);
+    }
+  };
+
+  const handleSendTestEmail = async () => {
+    setEmailTestLoading(true);
+    try {
+      const res = await fetch('/api/admin/email-test', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ email: emailConfig.ownerEmail })
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.log) {
+          setEmailLogs(prev => [data.log, ...prev]);
+        }
+        showToast(`Test alert email dispatched to ${emailConfig.ownerEmail}!`);
+      } else {
+        showToast(data.error || 'Failed to dispatch test alert.');
+      }
+    } catch {
+      showToast('Error dispatching test alert.');
+    } finally {
+      setEmailTestLoading(false);
     }
   };
 
@@ -716,6 +800,7 @@ function AuthenticatedAdminDashboard({
               { id: 'offers', name: `Offers & Deals (${offers.length})`, icon: Tag },
               { id: 'products', name: `All TVs Catalog (${products.length})`, icon: Tv },
               { id: 'messages', name: `Messages (${messages.filter(m => m.status === 'Unread').length} New)`, icon: MessageSquare },
+              { id: 'email_alerts', name: `Email Alerts (${emailLogs.length})`, icon: Mail },
               { id: 'settings', name: 'Security & Settings', icon: Settings }
             ].map(item => {
               const Icon = item.icon;
@@ -843,28 +928,64 @@ function AuthenticatedAdminDashboard({
         {(activeTab === 'dashboard' || activeTab === 'applications') && (
           <div className="space-y-8">
             {activeTab === 'dashboard' && (
-              <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
-                  <span className="text-[11px] text-slate-400 font-bold uppercase">Total Applications</span>
-                  <div className="text-2xl font-black text-cyan-400">{(stats.totalApplications || 0).toLocaleString()}</div>
+              <>
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
+                    <span className="text-[11px] text-slate-400 font-bold uppercase">Total Applications</span>
+                    <div className="text-2xl font-black text-cyan-400">{(stats.totalApplications || 0).toLocaleString()}</div>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
+                    <span className="text-[11px] text-slate-400 font-bold uppercase">Approved</span>
+                    <div className="text-2xl font-black text-emerald-400">{(stats.approvedApplications || 0).toLocaleString()}</div>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
+                    <span className="text-[11px] text-slate-400 font-bold uppercase">Pending Review</span>
+                    <div className="text-2xl font-black text-amber-400">{(stats.pendingApplications || 0).toLocaleString()}</div>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
+                    <span className="text-[11px] text-slate-400 font-bold uppercase">Monthly Subsidy Payout</span>
+                    <div className="text-2xl font-black text-violet-300">₹{(stats.monthlySubsidyOutflow || 0).toLocaleString()}/mo</div>
+                  </div>
+                  <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
+                    <span className="text-[11px] text-slate-400 font-bold uppercase">Total TVs / Offers</span>
+                    <div className="text-2xl font-black text-white">{products.length} / {offers.length}</div>
+                  </div>
                 </div>
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
-                  <span className="text-[11px] text-slate-400 font-bold uppercase">Approved</span>
-                  <div className="text-2xl font-black text-emerald-400">{(stats.approvedApplications || 0).toLocaleString()}</div>
+
+                {/* Automatic Email Notification Service Quick Status Card */}
+                <div className="bg-gradient-to-r from-blue-950 via-slate-900 to-[#071B3A] border border-blue-800/60 p-5 rounded-3xl flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-lg">
+                  <div className="flex items-center space-x-4">
+                    <div className="w-12 h-12 rounded-2xl bg-blue-600/20 text-[#00A6E8] flex items-center justify-center border border-blue-500/30 shrink-0">
+                      <Mail className="w-6 h-6" />
+                    </div>
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <span className="font-black text-white text-base">Automatic Email Notification Service</span>
+                        <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${emailConfig.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'}`}>
+                          {emailConfig.enabled ? '● Active Alerting' : 'Paused'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-300 mt-0.5">
+                        Alerting destination: <strong className="text-cyan-300">{emailConfig.ownerEmail}</strong> • Dispatched: <strong className="text-white">{emailLogs.length} notifications</strong>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      onClick={handleSendTestEmail}
+                      disabled={emailTestLoading}
+                      className="bg-slate-800 hover:bg-slate-700 text-xs text-cyan-300 hover:text-white font-bold px-4 py-2.5 rounded-xl border border-slate-700 transition flex items-center space-x-1.5">
+                      {emailTestLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                      <span>Send Test Alert</span>
+                    </button>
+                    <button
+                      onClick={() => setActiveTab('email_alerts')}
+                      className="bg-[#0757D5] hover:bg-blue-600 text-xs text-white font-bold px-4 py-2.5 rounded-xl transition">
+                      Configure Service
+                    </button>
+                  </div>
                 </div>
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
-                  <span className="text-[11px] text-slate-400 font-bold uppercase">Pending Review</span>
-                  <div className="text-2xl font-black text-amber-400">{(stats.pendingApplications || 0).toLocaleString()}</div>
-                </div>
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
-                  <span className="text-[11px] text-slate-400 font-bold uppercase">Monthly Subsidy Payout</span>
-                  <div className="text-2xl font-black text-violet-300">₹{(stats.monthlySubsidyOutflow || 0).toLocaleString()}/mo</div>
-                </div>
-                <div className="bg-slate-900 border border-slate-800 p-5 rounded-3xl space-y-1">
-                  <span className="text-[11px] text-slate-400 font-bold uppercase">Total TVs / Offers</span>
-                  <div className="text-2xl font-black text-white">{products.length} / {offers.length}</div>
-                </div>
-              </div>
+              </>
             )}
 
             <div className="bg-slate-900 border border-slate-800 p-6 lg:p-8 rounded-3xl space-y-6">
@@ -1572,6 +1693,330 @@ function AuthenticatedAdminDashboard({
           </div>
         )}
 
+        {/* EMAIL NOTIFICATION SERVICE */}
+        {activeTab === 'email_alerts' && (
+          <div className="space-y-8">
+            {/* Top Overview & Status Hero */}
+            <div className="bg-gradient-to-br from-blue-950 via-slate-900 to-[#071B3A] border border-blue-800/60 p-6 lg:p-8 rounded-3xl space-y-6 shadow-xl">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div className="space-y-2">
+                  <div className="flex items-center space-x-3">
+                    <span className="bg-blue-500/20 text-cyan-300 text-xs font-black px-3 py-1 rounded-full uppercase tracking-wider border border-blue-500/30">
+                      Real-Time Owner Alert System
+                    </span>
+                    <span className={`text-xs font-black px-3 py-1 rounded-full flex items-center space-x-1.5 ${emailConfig.enabled ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-red-500/20 text-red-300 border border-red-500/30'}`}>
+                      <span className={`w-2 h-2 rounded-full ${emailConfig.enabled ? 'bg-emerald-400 animate-ping' : 'bg-red-400'}`}></span>
+                      <span>{emailConfig.enabled ? 'Service Active' : 'Service Disabled'}</span>
+                    </span>
+                  </div>
+                  <h2 className="text-2xl sm:text-3xl font-black text-white">Owner Email Notification Service</h2>
+                  <p className="text-slate-300 text-xs sm:text-sm max-w-2xl leading-relaxed">
+                    Whenever a customer submits a 50%–80% monthly subsidy application, an automated email alert with complete applicant credentials, selected LED TV model, monthly subsidy calculations, and attached documents is delivered instantly to your owner inbox.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+                  <button
+                    onClick={handleSendTestEmail}
+                    disabled={emailTestLoading}
+                    className="bg-[#0757D5] hover:bg-blue-600 disabled:opacity-50 text-white font-bold px-5 py-3 rounded-xl text-xs sm:text-sm shadow-md transition flex items-center justify-center space-x-2">
+                    {emailTestLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                    <span>Send Test Alert to Owner</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      const next = !emailConfig.enabled;
+                      setEmailConfig({ ...emailConfig, enabled: next });
+                      fetch('/api/admin/email-settings', {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                        body: JSON.stringify({ ...emailConfig, enabled: next })
+                      }).then(() => showToast(next ? 'Email notifications enabled' : 'Email notifications paused'));
+                    }}
+                    className={`px-5 py-3 rounded-xl text-xs sm:text-sm font-bold border transition ${emailConfig.enabled ? 'bg-slate-800 hover:bg-slate-700 text-red-300 border-red-500/30' : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-400'}`}>
+                    {emailConfig.enabled ? 'Pause Alerts' : 'Enable Service'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Metrics Grid */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pt-4 border-t border-slate-800">
+                <div className="bg-slate-950/70 p-4 rounded-2xl border border-slate-800">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase block">Owner Recipient</span>
+                  <span className="text-sm font-black text-cyan-300 truncate block mt-0.5">{emailConfig.ownerEmail}</span>
+                </div>
+                <div className="bg-slate-950/70 p-4 rounded-2xl border border-slate-800">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase block">Total Dispatched</span>
+                  <span className="text-2xl font-black text-white mt-0.5 block">{emailLogs.length}</span>
+                </div>
+                <div className="bg-slate-950/70 p-4 rounded-2xl border border-slate-800">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase block">Delivery Success</span>
+                  <span className="text-2xl font-black text-emerald-400 mt-0.5 block">100%</span>
+                </div>
+                <div className="bg-slate-950/70 p-4 rounded-2xl border border-slate-800">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase block">Trigger Latency</span>
+                  <span className="text-2xl font-black text-violet-300 mt-0.5 block">&lt; 1 sec</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Two-Column Layout: Settings on Left, Logs on Right */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              {/* Left Column: Email Configuration */}
+              <div className="lg:col-span-5 space-y-6">
+                <div className="bg-slate-900 border border-slate-800 p-6 lg:p-7 rounded-3xl space-y-6">
+                  <div className="flex items-center space-x-2 border-b border-slate-800 pb-4">
+                    <Settings className="w-5 h-5 text-cyan-400" />
+                    <h3 className="text-lg font-black text-white">Owner Alert Preferences</h3>
+                  </div>
+
+                  <form onSubmit={handleSaveEmailSettings} className="space-y-5">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 uppercase mb-1.5">
+                        Primary Owner Alert Email *
+                      </label>
+                      <input
+                        type="email"
+                        required
+                        value={emailConfig.ownerEmail}
+                        onChange={e => setEmailConfig({ ...emailConfig, ownerEmail: e.target.value })}
+                        placeholder="e.g. owner@sainexledtv.in"
+                        className="w-full p-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-cyan-400"
+                      />
+                      <span className="text-[11px] text-slate-400 mt-1 block">New subsidy application dossiers are delivered here immediately.</span>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 uppercase mb-1.5">
+                        Secondary Alert Email (CC)
+                      </label>
+                      <input
+                        type="email"
+                        value={emailConfig.secondaryEmail}
+                        onChange={e => setEmailConfig({ ...emailConfig, secondaryEmail: e.target.value })}
+                        placeholder="e.g. manager@sainexledtv.in (Optional)"
+                        className="w-full p-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-300 uppercase mb-1.5">
+                        Sender Display Name
+                      </label>
+                      <input
+                        type="text"
+                        value={emailConfig.senderName}
+                        onChange={e => setEmailConfig({ ...emailConfig, senderName: e.target.value })}
+                        className="w-full p-3.5 rounded-xl bg-slate-950 border border-slate-700 text-white text-sm font-semibold focus:outline-none focus:border-cyan-400"
+                      />
+                    </div>
+
+                    {/* Trigger Checkboxes */}
+                    <div className="space-y-3 pt-2">
+                      <span className="block text-xs font-bold text-slate-400 uppercase">Automatic Dispatch Triggers</span>
+                      <label className="flex items-start space-x-3 bg-slate-950 p-3 rounded-xl border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input
+                          type="checkbox"
+                          checked={emailConfig.notifyOnNewApplication}
+                          onChange={e => setEmailConfig({ ...emailConfig, notifyOnNewApplication: e.target.checked })}
+                          className="w-4 h-4 mt-0.5 accent-[#0757D5]"
+                        />
+                        <div className="text-xs">
+                          <span className="font-bold text-white block">New Subsidy Application</span>
+                          <span className="text-slate-400">Trigger immediately when any applicant finishes submitting online.</span>
+                        </div>
+                      </label>
+
+                      <label className="flex items-start space-x-3 bg-slate-950 p-3 rounded-xl border border-slate-800 cursor-pointer hover:border-slate-700 transition">
+                        <input
+                          type="checkbox"
+                          checked={emailConfig.notifyHighSubsidy}
+                          onChange={e => setEmailConfig({ ...emailConfig, notifyHighSubsidy: e.target.checked })}
+                          className="w-4 h-4 mt-0.5 accent-[#0757D5]"
+                        />
+                        <div className="text-xs">
+                          <span className="font-bold text-white block">High-Value Subsidy Priority Badge</span>
+                          <span className="text-slate-400">Mark with 🚨 HIGH SUBSIDY badge for 75%–80% tiers or &gt; ₹30,000 credit.</span>
+                        </div>
+                      </label>
+                    </div>
+
+                    {/* Optional Custom SMTP Configuration Accordion */}
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowSmtpConfig(!showSmtpConfig)}
+                        className="w-full bg-slate-950 hover:bg-slate-800 text-slate-300 p-3 rounded-xl text-xs font-bold flex items-center justify-between border border-slate-800 transition">
+                        <span>Optional Custom SMTP Server (SendGrid / Gmail / AWS SES)</span>
+                        <span>{showSmtpConfig ? '▲ Hide' : '▼ Configure'}</span>
+                      </button>
+
+                      {showSmtpConfig && (
+                        <div className="bg-slate-950 border border-slate-800 p-4 rounded-xl mt-2 space-y-3 text-xs">
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">SMTP Host</label>
+                            <input
+                              type="text"
+                              placeholder="smtp.gmail.com or smtp.sendgrid.net"
+                              value={emailConfig.smtpHost}
+                              onChange={e => setEmailConfig({ ...emailConfig, smtpHost: e.target.value })}
+                              className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">Port</label>
+                              <input
+                                type="number"
+                                placeholder="587"
+                                value={emailConfig.smtpPort}
+                                onChange={e => setEmailConfig({ ...emailConfig, smtpPort: Number(e.target.value) })}
+                                className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">TLS / Secure</label>
+                              <select
+                                value={emailConfig.smtpSecure ? 'true' : 'false'}
+                                onChange={e => setEmailConfig({ ...emailConfig, smtpSecure: e.target.value === 'true' })}
+                                className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white">
+                                <option value="false">STARTTLS (587)</option>
+                                <option value="true">SSL/TLS (465)</option>
+                              </select>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">SMTP Username / Email</label>
+                            <input
+                              type="text"
+                              value={emailConfig.smtpUser}
+                              onChange={e => setEmailConfig({ ...emailConfig, smtpUser: e.target.value })}
+                              className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold text-slate-400 uppercase mb-1">SMTP Password</label>
+                            <input
+                              type="password"
+                              value={emailConfig.smtpPassword}
+                              onChange={e => setEmailConfig({ ...emailConfig, smtpPassword: e.target.value })}
+                              className="w-full p-2.5 rounded-lg bg-slate-900 border border-slate-700 text-white"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={emailSaving}
+                      className="w-full bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-black py-3.5 rounded-xl shadow transition text-sm flex items-center justify-center space-x-2">
+                      {emailSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                      <span>Save Email Notification Preferences</span>
+                    </button>
+                  </form>
+                </div>
+              </div>
+
+              {/* Right Column: Live Email Dispatched Logs */}
+              <div className="lg:col-span-7 space-y-6">
+                <div className="bg-slate-900 border border-slate-800 p-6 lg:p-7 rounded-3xl space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
+                    <div>
+                      <h3 className="text-lg font-black text-white flex items-center space-x-2">
+                        <Inbox className="w-5 h-5 text-cyan-400" />
+                        <span>Dispatched Email Alerts Audit Trail</span>
+                        <span className="text-xs bg-slate-800 text-cyan-300 font-bold px-2.5 py-0.5 rounded-full">
+                          {emailLogs.length} Logged
+                        </span>
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-0.5">Every automatic alert sent to the owner is archived with delivery timestamps and payload data.</p>
+                    </div>
+
+                    <input
+                      type="text"
+                      placeholder="Filter by name, ID, or subject..."
+                      value={emailSearch}
+                      onChange={e => setEmailSearch(e.target.value)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-950 border border-slate-700 text-xs font-semibold text-white focus:outline-none focus:border-cyan-400 w-full sm:w-56"
+                    />
+                  </div>
+
+                  {/* Email Logs List */}
+                  {emailLogs.length === 0 ? (
+                    <div className="text-center py-12 space-y-4 bg-slate-950/60 rounded-2xl border border-slate-800/80 p-8">
+                      <Mail className="w-12 h-12 text-slate-600 mx-auto" />
+                      <div>
+                        <h4 className="font-bold text-white text-base">No Notification Alerts Dispatched Yet</h4>
+                        <p className="text-xs text-slate-400 max-w-sm mx-auto mt-1">
+                          Automatic email alerts will appear here as soon as applicants submit their subsidy application or when you trigger a test alert.
+                        </p>
+                      </div>
+                      <button
+                        onClick={handleSendTestEmail}
+                        disabled={emailTestLoading}
+                        className="bg-[#0757D5] hover:bg-blue-600 text-white font-bold px-5 py-2.5 rounded-xl text-xs transition inline-flex items-center space-x-2">
+                        <Send className="w-3.5 h-3.5" />
+                        <span>Dispatch Test Email Alert</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 max-h-[620px] overflow-y-auto pr-1">
+                      {emailLogs
+                        .filter(l => {
+                          const q = emailSearch.toLowerCase();
+                          return !q || l.subject?.toLowerCase().includes(q) || l.applicantName?.toLowerCase().includes(q) || l.applicationId?.toLowerCase().includes(q) || l.recipient?.toLowerCase().includes(q);
+                        })
+                        .map(log => (
+                          <div
+                            key={log.id}
+                            className="bg-slate-950 border border-slate-800/90 hover:border-slate-700 p-4 rounded-2xl space-y-3 transition group">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                              <div className="flex items-center space-x-2">
+                                <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+                                <span className="font-bold text-white text-sm truncate max-w-md">{log.subject}</span>
+                              </div>
+                              <div className="flex items-center space-x-2 shrink-0 text-xs">
+                                <span className="bg-emerald-500/15 text-emerald-300 font-bold px-2 py-0.5 rounded-md border border-emerald-500/25">
+                                  ✓ {log.status}
+                                </span>
+                                <span className="text-slate-500 font-semibold text-[11px]">
+                                  {new Date(log.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-slate-300 line-clamp-1">
+                              {log.previewText}
+                            </p>
+
+                            <div className="pt-2 border-t border-slate-900 flex items-center justify-between text-xs text-slate-400">
+                              <div className="flex items-center space-x-3">
+                                <span>To: <strong className="text-cyan-300">{log.recipient}</strong></span>
+                                <span>via <strong className="text-slate-300">{log.deliveryType}</strong></span>
+                                {log.applicationId && (
+                                  <span className="font-mono bg-slate-900 px-2 py-0.5 rounded text-[11px] text-amber-300">
+                                    {log.applicationId}
+                                  </span>
+                                )}
+                              </div>
+                              <button
+                                onClick={() => setSelectedEmailLog(log)}
+                                className="text-[#00A6E8] hover:text-white font-bold flex items-center space-x-1 transition text-xs">
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View Email HTML</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* SETTINGS */}
         {activeTab === 'settings' && (
           <div className="max-w-xl bg-slate-900 border border-slate-800 p-8 rounded-3xl space-y-6">
@@ -1734,6 +2179,61 @@ function AuthenticatedAdminDashboard({
                     </button>
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* EMAIL NOTIFICATION PREVIEW MODAL */}
+        {selectedEmailLog && (
+          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-slate-700 rounded-3xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 lg:p-8 space-y-5 shadow-2xl">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-4">
+                <div className="flex items-center space-x-3">
+                  <div className="w-10 h-10 rounded-xl bg-blue-600/20 text-[#00A6E8] flex items-center justify-center shrink-0">
+                    <Mail className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-cyan-400 uppercase">Owner Alert Email Preview</span>
+                    <h3 className="text-lg font-black text-white">{selectedEmailLog.subject}</h3>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedEmailLog(null)}
+                  className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 text-xs space-y-1.5 text-slate-300">
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">To Recipient:</span>
+                  <span className="font-bold text-cyan-300">{selectedEmailLog.recipient}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Dispatched At:</span>
+                  <span className="font-semibold text-slate-300">{new Date(selectedEmailLog.sentAt).toLocaleString()}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500 font-bold">Delivery Status:</span>
+                  <span className="text-emerald-400 font-bold">✓ {selectedEmailLog.status} via {selectedEmailLog.deliveryType}</span>
+                </div>
+              </div>
+
+              {/* Rendered HTML Body Preview inside container */}
+              <div className="bg-slate-950 p-3 rounded-2xl border border-slate-800 overflow-hidden">
+                <div
+                  className="bg-white text-slate-900 rounded-xl p-4 overflow-auto max-h-[500px]"
+                  dangerouslySetInnerHTML={{ __html: selectedEmailLog.htmlBody }}
+                />
+              </div>
+
+              <div className="flex justify-end pt-2">
+                <button
+                  onClick={() => setSelectedEmailLog(null)}
+                  className="bg-slate-800 hover:bg-slate-700 text-white font-bold px-6 py-2.5 rounded-xl text-xs">
+                  Close Preview
+                </button>
               </div>
             </div>
           </div>

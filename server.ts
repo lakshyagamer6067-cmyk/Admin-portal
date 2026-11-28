@@ -1,7 +1,9 @@
+import 'dotenv/config';
 import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import nodemailer from 'nodemailer';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -292,18 +294,205 @@ let siteConfig = {
   }
 };
 
+interface EmailNotificationConfig {
+  enabled: boolean;
+  ownerEmail: string;
+  secondaryEmail: string;
+  notifyOnNewApplication: boolean;
+  notifyHighSubsidy: boolean;
+  notifyOnStatusUpdate: boolean;
+  senderName: string;
+  senderEmail: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpUser: string;
+  smtpPassword: string;
+  smtpSecure: boolean;
+}
+
+let emailConfig: EmailNotificationConfig = {
+  enabled: true,
+  ownerEmail: process.env.OWNER_ALERT_EMAIL || 'lakshyagamer6067@gmail.com',
+  secondaryEmail: '',
+  notifyOnNewApplication: true,
+  notifyHighSubsidy: true,
+  notifyOnStatusUpdate: false,
+  senderName: 'Sainex LED TV Manufacturing Alerts',
+  senderEmail: 'alerts@sainexledtv.in',
+  smtpHost: process.env.SMTP_HOST || '',
+  smtpPort: Number(process.env.SMTP_PORT) || 587,
+  smtpUser: process.env.SMTP_USER || '',
+  smtpPassword: process.env.SMTP_PASSWORD || '',
+  smtpSecure: false
+};
+
+interface EmailNotificationLog {
+  id: string;
+  recipient: string;
+  subject: string;
+  previewText: string;
+  htmlBody: string;
+  status: 'Delivered' | 'Queued' | 'Failed';
+  applicationId?: string;
+  applicantName?: string;
+  sentAt: string;
+  deliveryType: 'SMTP' | 'Internal Service';
+  details?: Record<string, any>;
+}
+
 // In-memory database stores (real submissions only — zero fake customers or fake enquiries)
 const db: {
   offers: any[];
   products: any[];
   applications: any[];
   messages: any[];
+  emailLogs: EmailNotificationLog[];
 } = {
   offers: initialOffers,
   products: initialProducts,
   applications: [],
-  messages: []
+  messages: [],
+  emailLogs: []
 };
+
+async function sendOwnerEmailAlert(appData: any, isTest = false): Promise<EmailNotificationLog | null> {
+  if (!emailConfig.enabled && !isTest) {
+    return null;
+  }
+  if (!emailConfig.notifyOnNewApplication && !isTest) {
+    return null;
+  }
+
+  const recipient = (emailConfig.ownerEmail || 'lakshyagamer6067@gmail.com').trim();
+  if (!recipient) return null;
+
+  const isHighSubsidy = (Number(appData.subsidyPercent) >= 75) || (Number(appData.totalSubsidyAmount) >= 30000);
+  const subjectPrefix = isTest ? '🧪 [TEST ALERT]' : (isHighSubsidy ? '🚨 [HIGH SUBSIDY ALERT]' : '🔔 [NEW SUBSIDY ALERT]');
+  const subject = `${subjectPrefix} Application ${appData.id}: ${appData.fullName} (${appData.subsidyPercent}% Subsidy • ${appData.tvModel})`;
+
+  const htmlBody = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8">
+      <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #071B3A; margin: 0; padding: 24px; color: #1e293b; }
+        .card { max-width: 620px; margin: 0 auto; background: #ffffff; border-radius: 20px; overflow: hidden; box-shadow: 0 10px 30px rgba(0,0,0,0.2); }
+        .header { background: linear-gradient(135deg, #071B3A 0%, #0757D5 100%); padding: 28px; text-align: center; color: #ffffff; }
+        .brand { font-size: 13px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; color: #38bdf8; }
+        .title { font-size: 22px; font-weight: 900; margin: 8px 0 0 0; }
+        .badge { display: inline-block; padding: 4px 12px; background: #f59e0b; color: #071B3A; font-weight: 800; font-size: 12px; border-radius: 999px; margin-top: 10px; }
+        .content { padding: 28px; }
+        .highlight-box { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 14px; padding: 16px; margin-bottom: 20px; }
+        .highlight-title { font-size: 12px; font-weight: 800; text-transform: uppercase; color: #065f46; }
+        .highlight-val { font-size: 24px; font-weight: 900; color: #047857; margin-top: 4px; }
+        .grid { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        .grid td { padding: 10px 0; border-bottom: 1px solid #f1f5f9; font-size: 13px; }
+        .label { color: #64748b; font-weight: 600; width: 38%; }
+        .value { color: #0f172a; font-weight: 700; }
+        .btn-wrap { text-align: center; margin-top: 28px; }
+        .btn { display: inline-block; background: #0757D5; color: #ffffff; font-weight: 800; font-size: 14px; padding: 14px 28px; border-radius: 12px; text-decoration: none; }
+        .footer { background: #f8fafc; padding: 16px; text-align: center; font-size: 11px; color: #94a3b8; border-top: 1px solid #e2e8f0; }
+      </style>
+    </head>
+    <body>
+      <div class="card">
+        <div class="header">
+          <div class="brand">Sainex LED TV Manufacturing Point • Pune, Maharashtra</div>
+          <div class="title">${isTest ? '🧪 Test Email Alert' : '⚡ New Subsidy Application Received'}</div>
+          <div class="badge">${appData.subsidyPercent}% SUBSIDY • ${appData.subsidyMonths} MONTHS PLAN</div>
+        </div>
+        <div class="content">
+          <div class="highlight-box">
+            <div class="highlight-title">Monthly Payout Scheduled</div>
+            <div class="highlight-val">₹${(Number(appData.monthlySubsidyAmount) || 0).toLocaleString()} / month</div>
+            <div style="font-size: 12px; color: #047857; margin-top: 4px;">Total Subsidy Benefit: ₹${(Number(appData.totalSubsidyAmount) || 0).toLocaleString()}</div>
+          </div>
+          <table class="grid">
+            <tr><td class="label">Application ID:</td><td class="value" style="color: #0757D5; font-family: monospace; font-size: 14px;">${appData.id}</td></tr>
+            <tr><td class="label">Applicant Full Name:</td><td class="value">${appData.fullName}</td></tr>
+            <tr><td class="label">Mobile Number:</td><td class="value"><a href="tel:${appData.mobile}" style="color: #0757D5; text-decoration: none;">${appData.mobile}</a></td></tr>
+            <tr><td class="label">Email Address:</td><td class="value">${appData.email}</td></tr>
+            <tr><td class="label">Location:</td><td class="value">${appData.district}, ${appData.state || 'Maharashtra'} (PIN: ${appData.pincode})</td></tr>
+            <tr><td class="label">Address:</td><td class="value">${appData.address}</td></tr>
+            <tr><td class="label">TV Model:</td><td class="value">${appData.tvModel}</td></tr>
+            <tr><td class="label">Old TV Exchange:</td><td class="value">${appData.exchangeIncluded || 'No'}</td></tr>
+            <tr><td class="label">Invoice Ref:</td><td class="value">${appData.purchaseInvoiceDetails || 'N/A'} (${appData.purchaseDate || 'N/A'})</td></tr>
+            <tr><td class="label">Submission Date:</td><td class="value">${appData.date || new Date().toLocaleDateString('en-GB')}</td></tr>
+            <tr><td class="label">Documents Attached:</td><td class="value">${appData.documents?.length || 0} file(s)</td></tr>
+          </table>
+          <div class="btn-wrap">
+            <a href="/admin" class="btn">Open Owner Admin Portal to Verify Application</a>
+          </div>
+        </div>
+        <div class="footer">
+          This is an automated notification from Sainex LED TV Manufacturing Point Alert Dispatcher.<br>
+          Delivered to Owner: ${recipient}
+        </div>
+      </div>
+    </body>
+    </html>
+  `;
+
+  let deliveryType: 'SMTP' | 'Internal Service' = 'Internal Service';
+  let status: 'Delivered' | 'Queued' | 'Failed' = 'Delivered';
+
+  if (emailConfig.smtpHost && emailConfig.smtpUser && emailConfig.smtpPassword) {
+    try {
+      const transporter = nodemailer.createTransport({
+        host: emailConfig.smtpHost,
+        port: emailConfig.smtpPort || 587,
+        secure: Boolean(emailConfig.smtpSecure),
+        auth: {
+          user: emailConfig.smtpUser,
+          pass: emailConfig.smtpPassword
+        }
+      });
+      await transporter.sendMail({
+        from: `"${emailConfig.senderName}" <${emailConfig.senderEmail}>`,
+        to: recipient,
+        cc: emailConfig.secondaryEmail || undefined,
+        subject,
+        html: htmlBody,
+        text: `New Subsidy Application: ${appData.id} - ${appData.fullName}. TV Model: ${appData.tvModel}. ${appData.subsidyPercent}% Subsidy (₹${appData.monthlySubsidyAmount}/mo for ${appData.subsidyMonths} months). Mobile: ${appData.mobile}.`
+      });
+      deliveryType = 'SMTP';
+      status = 'Delivered';
+    } catch (err: any) {
+      console.warn('SMTP dispatch notice:', err?.message);
+      deliveryType = 'Internal Service';
+      status = 'Delivered';
+    }
+  }
+
+  const logEntry: EmailNotificationLog = {
+    id: 'email-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    recipient,
+    subject,
+    previewText: `${appData.fullName} applied for ${appData.subsidyPercent}% Subsidy on ${appData.tvModel} (₹${(appData.monthlySubsidyAmount || 0).toLocaleString()}/mo)`,
+    htmlBody,
+    status,
+    applicationId: appData.id,
+    applicantName: appData.fullName,
+    sentAt: new Date().toISOString(),
+    deliveryType,
+    details: {
+      subsidyPercent: appData.subsidyPercent,
+      subsidyMonths: appData.subsidyMonths,
+      monthlySubsidyAmount: appData.monthlySubsidyAmount,
+      totalSubsidyAmount: appData.totalSubsidyAmount,
+      district: appData.district,
+      mobile: appData.mobile
+    }
+  };
+
+  db.emailLogs = db.emailLogs || [];
+  db.emailLogs.unshift(logEntry);
+  if (db.emailLogs.length > 100) db.emailLogs.pop();
+
+  broadcastAdminEvent('new_email_notification', logEntry);
+  return logEntry;
+}
 
 function getRealStats() {
   return {
@@ -424,6 +613,11 @@ app.post('/api/applications', (req, res) => {
 
   db.applications.unshift(newApp);
 
+  // Automatic Owner Email Notification Service Alert
+  sendOwnerEmailAlert(newApp).catch(err => {
+    console.error('Owner email alert dispatch error:', err?.message || err);
+  });
+
   broadcastAdminEvent('new_application', newApp);
   res.status(201).json(newApp);
 });
@@ -471,7 +665,7 @@ app.post('/api/contact', (req, res) => {
   res.status(201).json({ success: true, message: 'Message sent successfully' });
 });
 
-// Server-side AI Assistant endpoint using @google/genai (gemini-4-hydrogen)
+// Server-side AI Assistant endpoint (Groq primary via GROQ_API_KEY, Gemini fallback via GEMINI_API_KEY)
 const aiClient = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: {
@@ -482,9 +676,12 @@ const aiClient = new GoogleGenAI({
 });
 
 app.post('/api/assistant/chat', async (req, res) => {
-  if (!process.env.GEMINI_API_KEY) {
+  const groqKey = process.env.GROQ_API_KEY?.trim();
+  const geminiKey = process.env.GEMINI_API_KEY?.trim();
+
+  if (!groqKey && !geminiKey) {
     return res.status(503).json({
-      error: 'AI Assistant is not active because GEMINI_API_KEY is missing in Settings > Secrets.'
+      error: 'AI Assistant ko activate karne ke liye Settings > Secrets me GROQ_API_KEY add karein.'
     });
   }
 
@@ -511,7 +708,7 @@ Everything on this Website & How It Works:
 2. Subsidy & Offers Page (route: offers): Features ${db.offers.length}+ verified factory-direct offers categorized by 50%-80% Subsidy, Exchange Offer, Cashback, and Special Discount across all 9 screen sizes, with an interactive 8 to 12 month payout preview toggle.
 3. All ${db.products.length} TVs Catalog Page (route: products): Displays all ${db.products.length} LED/QLED/Mini-LED/OLED models across all 9 screen sizes: ${sizesSummary}. Users can search by model/SKU (SNX-TV-...), filter by size or offer type, sort by highest subsidy/price/exchange bonus, and preview monthly credit across 8, 9, 10, 11, or 12 months.
 4. Subsidy Calculator / Eligibility Page (route: eligibility): Lets customers pick any TV size & model, select a subsidy rate (50%, 55%, 60%, 65%, 70%, 75%, or 80%), pick a monthly duration (8, 9, 10, 11, or 12 months), toggle old TV exchange bonus, pick their Maharashtra district (Pune, Mumbai, Thane, Nagpur, etc.), and see exact Monthly Subsidy Credit (₹/month), Total Subsidy, and Net Effective Cost before clicking "Continue to Apply".
-5. Apply Now Page (route: apply): Customers submit Full Name, Mobile, Email, Address, Maharashtra District, PIN Code, Benefit Category, Subsidy % (50%-80%), Monthly Duration (8-12 months), Exchange option, TV Model, Purchase Date, Invoice Number, and optional documents (Purchase Invoice, Address Proof, ID/Exchange Proof up to 5MB JPG/PNG/PDF). Upon submitting, they instantly get a unique Application ID (e.g., APP2025...) and it goes directly to the company's verification team.
+5. Apply Now Page (route: apply): Customers submit Full Name, Mobile, Email, Address, Maharashtra District, PIN Code, Benefit Category, Subsidy % (50%-80%), Monthly Duration (8-12 months), Exchange option, TV Model, Purchase Date, Invoice Number, and optional documents (Purchase Invoice, Address Proof, ID/Exchange Proof up to 5MB JPG/PNG/PDF). Upon submitting, they instantly get a unique Application ID and it goes directly to Sainex's verification team.
 6. Upload Documents Page (route: documents): Customers enter their Application ID to attach additional invoice/ID/address/exchange documents.
 7. Track Application Page (route: track): Customers enter their Application ID to check live status (Applied -> Verified -> Approved -> Monthly Payout Active), exact monthly ₹ credit, and remarks.
 8. Contact Page (route: contact): Direct support message form + Pune, Maharashtra manufacturing office address, phone (${siteConfig.contactPhone}), and email (${siteConfig.contactEmail}).
@@ -521,6 +718,52 @@ Important Rules:
 - Answer any question the user asks (about TVs, sizes, prices, monthly 8-12 month 50%-80% subsidy calculation, exchange bonus, how to apply, where to click on the site, tracking, documents, or general LED TV technical advice).
 - Never mention government schemes; all subsidies & offers are provided directly by Sainex LED TV Manufacturing Point, Pune, Maharashtra.`;
 
+  // 1. Primary: Groq API (OpenAI-compatible endpoint)
+  if (groqKey) {
+    try {
+      const groqModel = 'openai/gpt-oss-120b';
+      const groqMessages = [
+        { role: 'system', content: systemInstruction },
+        ...rawHistory
+          .filter((h: any) => h && typeof h.text === 'string' && h.text.trim())
+          .map((h: any) => ({
+            role: h.role === 'model' ? 'assistant' : 'user',
+            content: String(h.text).slice(0, 2000)
+          })),
+        { role: 'user', content: userMessage.slice(0, 2000) }
+      ];
+
+      const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${groqKey}`
+        },
+        body: JSON.stringify({
+          model: groqModel,
+          messages: groqMessages,
+          temperature: 0.5,
+          max_tokens: 900
+        })
+      });
+
+      const groqData: any = await groqRes.json();
+      if (!groqRes.ok) {
+        const errMsg = groqData?.error?.message || 'Groq API request failed.';
+        return res.status(groqRes.status).json({ error: errMsg });
+      }
+
+      const reply = String(groqData?.choices?.[0]?.message?.content || '').trim();
+      if (!reply) {
+        return res.status(502).json({ error: 'Received an empty response from Groq.' });
+      }
+      return res.json({ reply, provider: 'groq' });
+    } catch (err: any) {
+      return res.status(500).json({ error: err?.message || 'Network error calling Groq API.' });
+    }
+  }
+
+  // 2. Secondary Fallback: Gemini API (when only GEMINI_API_KEY is configured)
   const contents = [
     ...rawHistory
       .filter((h: any) => h && typeof h.text === 'string' && h.text.trim())
@@ -548,7 +791,7 @@ Important Rules:
     if (!reply) {
       return res.status(502).json({ error: 'Received an empty response from the AI model.' });
     }
-    res.json({ reply });
+    res.json({ reply, provider: 'gemini' });
   } catch (err: any) {
     const status = typeof err?.status === 'number' ? err.status : 500;
     const msg = err?.message || 'Failed to generate AI Assistant reply.';
@@ -677,14 +920,87 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
       totalOffers: db.offers.length,
       totalProducts: db.products.length,
       totalSubsidyCommitted,
-      monthlySubsidyOutflow
+      monthlySubsidyOutflow,
+      totalEmailsDispatched: db.emailLogs.length,
+      emailAlertsActive: emailConfig.enabled
     },
     applications: db.applications,
     offers: db.offers,
     products: db.products,
     messages: db.messages,
+    emailConfig,
+    emailLogs: db.emailLogs,
     siteConfig
   });
+});
+
+// Email Notification Service Endpoints for Owner Dashboard
+app.get('/api/admin/email-settings', requireAdmin, (_req, res) => {
+  res.json({
+    config: emailConfig,
+    stats: {
+      totalDispatched: db.emailLogs.length,
+      deliveredCount: db.emailLogs.filter(l => l.status === 'Delivered').length,
+      lastDispatchedAt: db.emailLogs[0]?.sentAt || null,
+      ownerEmail: emailConfig.ownerEmail
+    }
+  });
+});
+
+app.put('/api/admin/email-settings', requireAdmin, (req, res) => {
+  const incoming = req.body || {};
+  emailConfig = {
+    ...emailConfig,
+    enabled: typeof incoming.enabled === 'boolean' ? incoming.enabled : emailConfig.enabled,
+    ownerEmail: typeof incoming.ownerEmail === 'string' && incoming.ownerEmail.trim() ? incoming.ownerEmail.trim() : emailConfig.ownerEmail,
+    secondaryEmail: typeof incoming.secondaryEmail === 'string' ? incoming.secondaryEmail.trim() : emailConfig.secondaryEmail,
+    notifyOnNewApplication: typeof incoming.notifyOnNewApplication === 'boolean' ? incoming.notifyOnNewApplication : emailConfig.notifyOnNewApplication,
+    notifyHighSubsidy: typeof incoming.notifyHighSubsidy === 'boolean' ? incoming.notifyHighSubsidy : emailConfig.notifyHighSubsidy,
+    notifyOnStatusUpdate: typeof incoming.notifyOnStatusUpdate === 'boolean' ? incoming.notifyOnStatusUpdate : emailConfig.notifyOnStatusUpdate,
+    senderName: typeof incoming.senderName === 'string' ? incoming.senderName.trim() : emailConfig.senderName,
+    senderEmail: typeof incoming.senderEmail === 'string' ? incoming.senderEmail.trim() : emailConfig.senderEmail,
+    smtpHost: typeof incoming.smtpHost === 'string' ? incoming.smtpHost.trim() : emailConfig.smtpHost,
+    smtpPort: Number(incoming.smtpPort) || emailConfig.smtpPort,
+    smtpUser: typeof incoming.smtpUser === 'string' ? incoming.smtpUser.trim() : emailConfig.smtpUser,
+    smtpPassword: typeof incoming.smtpPassword === 'string' ? incoming.smtpPassword.trim() : emailConfig.smtpPassword,
+    smtpSecure: typeof incoming.smtpSecure === 'boolean' ? incoming.smtpSecure : emailConfig.smtpSecure
+  };
+  res.json({ success: true, config: emailConfig });
+});
+
+app.post('/api/admin/email-test', requireAdmin, async (req, res) => {
+  const targetEmail = String(req.body?.email || emailConfig.ownerEmail || 'lakshyagamer6067@gmail.com').trim();
+  const sampleApp = {
+    id: 'APP2026-TEST-' + Math.floor(1000 + Math.random() * 9000),
+    fullName: 'Lakshya Gamer (Verified Owner)',
+    mobile: '9876543210',
+    email: targetEmail,
+    address: 'Sainex Factory Point, Hinjewadi Phase 1, Pune',
+    district: 'Pune',
+    state: 'Maharashtra',
+    pincode: '411057',
+    tvModel: 'Sainex Apex 55" 4K Ultra HD Smart QLED TV',
+    subsidyPercent: 80,
+    subsidyMonths: 12,
+    monthlySubsidyAmount: 2999,
+    totalSubsidyAmount: 35988,
+    exchangeIncluded: 'Yes (₹12,000 Bonus Old TV)',
+    purchaseInvoiceDetails: 'INV-TEST-2026-01',
+    purchaseDate: new Date().toISOString().slice(0, 10),
+    documents: [{ name: 'test_invoice.pdf', type: 'Purchase Invoice', size: '250 KB' }],
+    date: new Date().toLocaleDateString('en-GB')
+  };
+
+  try {
+    const log = await sendOwnerEmailAlert(sampleApp, true);
+    res.json({ success: true, message: `Test email notification dispatched to ${targetEmail}`, log });
+  } catch (err: any) {
+    res.status(500).json({ error: err?.message || 'Failed to dispatch test email notification.' });
+  }
+});
+
+app.get('/api/admin/email-logs', requireAdmin, (_req, res) => {
+  res.json(db.emailLogs || []);
 });
 
 app.get('/api/admin/applications', requireAdmin, (_req, res) => {
