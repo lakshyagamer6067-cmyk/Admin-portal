@@ -1,0 +1,2224 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Tv, ShieldCheck, Tag, Search, Phone, Mail, MapPin,
+  CheckCircle2, Clock, ChevronRight, Menu, X, ArrowRight, Upload,
+  Check, RefreshCw, HelpCircle, Sparkles, FileText, Percent, Calendar,
+  Repeat, Gift, ChevronLeft, Calculator, Lock
+} from 'lucide-react';
+import AdminPortal from './components/AdminPortal';
+import AiAssistantWidget from './components/AiAssistantWidget';
+
+const ALL_TV_SIZES = [
+  'All',
+  '24 Inch',
+  '32 Inch',
+  '40 Inch',
+  '43 Inch',
+  '50 Inch',
+  '55 Inch',
+  '65 Inch',
+  '75 Inch',
+  '85 Inch'
+];
+
+const MONTHLY_PLAN_OPTIONS = [8, 9, 10, 11, 12];
+const SUBSIDY_PERCENT_OPTIONS = [50, 55, 60, 65, 70, 75, 80];
+
+const MAHARASHTRA_DISTRICTS = [
+  'Pune', 'Mumbai City', 'Mumbai Suburban', 'Thane', 'Nagpur', 'Nashik',
+  'Chhatrapati Sambhajinagar', 'Solapur', 'Kolhapur', 'Satara', 'Sangli',
+  'Ahilyanagar', 'Raigad', 'Palghar', 'Jalgaon', 'Amravati', 'Nanded',
+  'Akola', 'Latur', 'Dhule', 'Ratnagiri', 'Sindhudurg'
+];
+
+type PublicRoute =
+  | 'home'
+  | 'offers'
+  | 'products'
+  | 'eligibility'
+  | 'apply'
+  | 'documents'
+  | 'track'
+  | 'contact'
+  | 'privacy'
+  | 'terms';
+
+interface ApplyNavigationOptions {
+  model?: string;
+  offer?: string;
+  subsidyPercent?: number;
+  subsidyMonths?: number;
+  exchangeIncluded?: string;
+  tvPrice?: number;
+}
+
+const DEFAULT_SITE_CONFIG = {
+  brandName: 'Sainex LED TV',
+  brandSub: 'Manufacturing Point • Pune, Maharashtra',
+  topBannerEnabled: true,
+  topBannerText: 'SAINEX LED TV MANUFACTURING POINT (PUNE, MAHARASHTRA): Up to 50% – 80% Subsidy (8 to 12 Months Monthly Plan) + Up to 45% Discount & ₹15,000 Exchange Bonus across 108+ LED TVs (24" to 85")!',
+  heroBadge: 'Sainex LED TV Manufacturing Point • Pune, Maharashtra',
+  heroTitle: 'Up to 80% Subsidy & Mega Discounts on 108+ LED TVs',
+  heroSubtitle: 'Direct from Sainex LED TV Manufacturing Point, Pune, Maharashtra — Claim 50% to 80% monthly subsidy over 8 to 12 months, plus instant cashback, exchange bonuses up to ₹15,000 & factory-direct discounts (24" to 85").',
+  heroPrimaryBtn: 'Explore 50%-80% Subsidy Offers',
+  heroSecondaryBtn: 'Browse All 108 LED TVs',
+  heroImageUrl: 'https://images.unsplash.com/photo-1593359677879-a4bb92f829d1?auto=format&fit=crop&w=800&q=80',
+  heroCardBadge: '50% - 80% SUBSIDY (8-12 MO)',
+  heroCardTitle: 'Sainex Factory-Direct + Monthly Subsidy',
+  heroCardFooter: 'Pune, Maharashtra • 108+ Models Across 24" to 85"',
+  showTopOfferStrip: true,
+  showQuickCards: true,
+  showFeaturedProducts: true,
+  showEligibilityBanner: true,
+  showHowItWorks: true,
+  howItWorksSteps: [
+    { step: '01', title: 'Pick TV & Subsidy (50%-80%)', desc: 'Choose from 108+ Sainex LED TVs (24" to 85") and pick your 50% to 80% subsidy benefit.' },
+    { step: '02', title: 'Select 8 to 12 Month Plan', desc: 'Pick your convenient monthly subsidy payout schedule from 8 to 12 months.' },
+    { step: '03', title: 'Apply & Upload Invoice', desc: 'Submit your details, exchange/discount option, and attach invoice & ID proof.' },
+    { step: '04', title: 'Get Monthly Subsidy Credit', desc: 'Track status live and receive your approved monthly benefit & cashback.' }
+  ],
+  contactPhone: '1800-123-4567',
+  contactEmail: 'support@sainexledtv.in',
+  contactAddress: 'Sainex LED TV Manufacturing Point, Pune, Maharashtra - 411001',
+  footerDescription: 'Sainex LED TV Manufacturing Point, Pune, Maharashtra — Complete factory-direct portal featuring 108+ LED, QLED, Mini-LED & OLED models (24" to 85") with 50%–80% monthly subsidy plans (8–12 months), exchange bonuses & instant discounts.',
+  navLabels: {
+    home: 'Home',
+    offers: 'Subsidy & Offers',
+    products: 'All 108 TVs',
+    eligibility: 'Subsidy Calculator',
+    apply: 'Apply Now',
+    track: 'Track',
+    contact: 'Contact'
+  },
+  navVisibility: {
+    home: true,
+    offers: true,
+    products: true,
+    eligibility: true,
+    apply: true,
+    track: true,
+    contact: true
+  }
+};
+
+function isAdminLocation(): boolean {
+  const path = window.location.pathname.toLowerCase();
+  const hash = window.location.hash.toLowerCase();
+  return path === '/admin' || path === '/admin/' || hash === '#/admin';
+}
+
+export default function App() {
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(isAdminLocation);
+  const [currentRoute, setCurrentRoute] = useState<PublicRoute>('home');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [applyPrefill, setApplyPrefill] = useState<ApplyNavigationOptions>({});
+
+  const [siteConfig, setSiteConfig] = useState<any>(DEFAULT_SITE_CONFIG);
+  const [offers, setOffers] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [publicStats, setPublicStats] = useState({
+    totalApplications: 0,
+    approvedApplications: 0,
+    totalProducts: 108,
+    totalOffers: 36
+  });
+
+  useEffect(() => {
+    const syncRoute = () => setIsAdminRoute(isAdminLocation());
+    window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
+    return () => {
+      window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/public-summary')
+      .then(res => res.json())
+      .then(data => {
+        if (data.siteConfig) setSiteConfig(data.siteConfig);
+        if (Array.isArray(data.offers)) setOffers(data.offers);
+        if (Array.isArray(data.products)) setProducts(data.products);
+        if (data.publicStats) setPublicStats(data.publicStats);
+      })
+      .catch(() => {});
+  }, []);
+
+  const navigateTo = (route: PublicRoute, options?: ApplyNavigationOptions) => {
+    if (options) {
+      setApplyPrefill(options);
+    }
+    setCurrentRoute(route);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openAdminPortal = () => {
+    window.history.pushState({}, '', '/admin');
+    setIsAdminRoute(true);
+    setMobileMenuOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  // Private Owner-Only Admin Portal (accessed strictly via /admin or #/admin)
+  if (isAdminRoute) {
+    return (
+      <AdminPortal
+        onExitToPublic={() => {
+          window.history.pushState({}, '', '/');
+          setIsAdminRoute(false);
+          setCurrentRoute('home');
+        }}
+        onSiteConfigUpdated={(updated) => setSiteConfig(updated)}
+        onCatalogUpdated={(nextOffers, nextProducts) => {
+          setOffers(nextOffers);
+          setProducts(nextProducts);
+        }}
+      />
+    );
+  }
+
+  const rawNavItems: Array<{ key: PublicRoute; label: string; visible: boolean }> = [
+    { key: 'home', label: siteConfig.navLabels?.home || 'Home', visible: siteConfig.navVisibility?.home !== false },
+    { key: 'offers', label: siteConfig.navLabels?.offers || 'Subsidy & Offers', visible: siteConfig.navVisibility?.offers !== false },
+    { key: 'products', label: siteConfig.navLabels?.products || 'All 108 TVs', visible: siteConfig.navVisibility?.products !== false },
+    { key: 'eligibility', label: siteConfig.navLabels?.eligibility || 'Subsidy Calculator', visible: siteConfig.navVisibility?.eligibility !== false },
+    { key: 'apply', label: siteConfig.navLabels?.apply || 'Apply Now', visible: siteConfig.navVisibility?.apply !== false },
+    { key: 'track', label: siteConfig.navLabels?.track || 'Track', visible: siteConfig.navVisibility?.track !== false },
+    { key: 'contact', label: siteConfig.navLabels?.contact || 'Contact', visible: siteConfig.navVisibility?.contact !== false },
+  ];
+  const navItems = rawNavItems.filter(item => item.visible);
+
+  return (
+    <div className="min-h-screen bg-[#F4F8FF] text-[#071B3A] font-sans flex flex-col selection:bg-[#00A6E8] selection:text-white">
+      {/* Top Promotional Banner */}
+      {siteConfig.topBannerEnabled && (
+        <div className="bg-gradient-to-r from-[#071B3A] via-[#0B2D66] to-[#071B3A] text-white text-xs sm:text-sm py-2.5 px-4 text-center font-bold border-b border-blue-800/60">
+          <span>{siteConfig.topBannerText}</span>
+        </div>
+      )}
+
+      {/* Public Navigation Header (No Customer Login & No Public Admin Link) */}
+      <header className="bg-white sticky top-0 z-50 shadow-sm border-b border-blue-100">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-20">
+            {/* Logo */}
+            <div className="flex items-center space-x-3 cursor-pointer" onClick={() => navigateTo('home')}>
+              <img
+                src="/src/assets/images/sainex_brand_logo_1795849074666.jpg"
+                alt="Sainex LED TV Manufacturing Point Logo"
+                referrerPolicy="no-referrer"
+                className="w-12 h-12 rounded-xl object-cover shadow-md border border-blue-200 shrink-0"
+              />
+              <div>
+                <span className="text-xl font-black tracking-tight text-[#071B3A]">{siteConfig.brandName}</span>
+                <span className="block text-xs font-semibold text-[#0757D5] tracking-wider uppercase">{siteConfig.brandSub}</span>
+              </div>
+            </div>
+
+            {/* Desktop Navigation Links */}
+            <nav className="hidden lg:flex items-center space-x-6 text-sm font-semibold text-slate-700">
+              {navItems.map(item => (
+                <button
+                  key={item.key}
+                  onClick={() => navigateTo(item.key)}
+                  className={`hover:text-[#0757D5] transition whitespace-nowrap ${currentRoute === item.key ? 'text-[#0757D5] border-b-2 border-[#0757D5] pb-1 font-bold' : ''}`}>
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+
+            {/* Primary CTA Button */}
+            <div className="hidden md:flex items-center space-x-3">
+              <button
+                onClick={() => navigateTo('apply')}
+                className="bg-gradient-to-r from-[#0757D5] to-[#00A6E8] text-white px-5 py-2.5 rounded-xl font-bold shadow-md hover:shadow-lg transition flex items-center space-x-2 text-sm">
+                <span>Claim 80% Subsidy</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Mobile menu button */}
+            <div className="lg:hidden flex items-center space-x-2">
+              <button
+                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                className="p-2 rounded-xl text-slate-700 hover:bg-slate-100">
+                {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Mobile Menu Dropdown */}
+        {mobileMenuOpen && (
+          <div className="lg:hidden bg-white border-b border-slate-200 px-4 pt-2 pb-6 space-y-3 shadow-xl">
+            {navItems.map(item => (
+              <button
+                key={item.key}
+                onClick={() => navigateTo(item.key)}
+                className={`block w-full text-left py-2 font-semibold ${currentRoute === item.key ? 'text-[#0757D5]' : 'text-slate-700 hover:text-[#0757D5]'}`}>
+                {item.label}
+              </button>
+            ))}
+            <button
+              onClick={() => navigateTo('apply')}
+              className="w-full bg-[#0757D5] text-white font-bold py-3 rounded-xl shadow mt-2">
+              Claim 50%–80% Subsidy Now
+            </button>
+          </div>
+        )}
+      </header>
+
+      {/* Main Content Body */}
+      <main className="flex-grow">
+        {currentRoute === 'home' && <HomePage navigateTo={navigateTo} stats={publicStats} products={products} offers={offers} siteConfig={siteConfig} />}
+        {currentRoute === 'offers' && <OffersPage navigateTo={navigateTo} offers={offers} />}
+        {currentRoute === 'products' && <ProductsPage navigateTo={navigateTo} products={products} />}
+        {currentRoute === 'eligibility' && <EligibilityPage navigateTo={navigateTo} products={products} />}
+        {currentRoute === 'apply' && (
+          <ApplyPage
+            navigateTo={navigateTo}
+            products={products}
+            offers={offers}
+            prefill={applyPrefill}
+            onApplicationCreated={() => {
+              setPublicStats(prev => ({
+                ...prev,
+                totalApplications: prev.totalApplications + 1
+              }));
+            }}
+          />
+        )}
+        {currentRoute === 'documents' && <DocumentsPage navigateTo={navigateTo} />}
+        {currentRoute === 'track' && <TrackPage />}
+        {currentRoute === 'contact' && <ContactPage siteConfig={siteConfig} />}
+        {currentRoute === 'privacy' && <PrivacyPage siteConfig={siteConfig} />}
+        {currentRoute === 'terms' && <TermsPage siteConfig={siteConfig} />}
+      </main>
+
+      {/* Footer (No Admin Portal or Customer Portal links) */}
+      <footer className="bg-[#071B3A] text-white pt-16 pb-12 border-t border-blue-900">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-10 mb-12">
+            <div className="lg:col-span-2 space-y-4">
+              <div className="flex items-center space-x-3">
+                <img
+                  src="/src/assets/images/sainex_brand_logo_1795849074666.jpg"
+                  alt="Sainex LED TV Logo"
+                  referrerPolicy="no-referrer"
+                  className="w-11 h-11 rounded-xl object-cover border border-cyan-400/50 shadow"
+                />
+                <span className="text-xl font-bold">{siteConfig.brandName} {siteConfig.brandSub}</span>
+              </div>
+              <p className="text-slate-300 text-sm leading-relaxed max-w-sm">
+                {siteConfig.footerDescription}
+              </p>
+              <div className="text-xs text-slate-400">
+                © 2026 {siteConfig.brandName} {siteConfig.brandSub}, All Rights Reserved.
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[#00A6E8] mb-4">Quick Links</h3>
+              <ul className="space-y-2.5 text-sm text-slate-300">
+                <li><button onClick={() => navigateTo('home')} className="hover:text-white transition">Home</button></li>
+                <li><button onClick={() => navigateTo('offers')} className="hover:text-white transition">50%–80% Subsidy & Offers</button></li>
+                <li><button onClick={() => navigateTo('products')} className="hover:text-white transition">All {products.length || 108} LED TVs (24"–85")</button></li>
+                <li><button onClick={() => navigateTo('eligibility')} className="hover:text-white transition">Monthly Subsidy Calculator</button></li>
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[#00A6E8] mb-4">Services & Support</h3>
+              <ul className="space-y-2.5 text-sm text-slate-300">
+                <li><button onClick={() => navigateTo('apply')} className="hover:text-white transition">Apply for Monthly Subsidy</button></li>
+                <li><button onClick={() => navigateTo('documents')} className="hover:text-white transition">Upload Documents</button></li>
+                <li><button onClick={() => navigateTo('track')} className="hover:text-white transition">Track Application</button></li>
+                <li><button onClick={() => navigateTo('contact')} className="hover:text-white transition">Contact Helpline</button></li>
+              </ul>
+            </div>
+
+            <div>
+              <h3 className="text-sm font-bold uppercase tracking-wider text-[#00A6E8] mb-4">Legal & Privacy</h3>
+              <ul className="space-y-2.5 text-sm text-slate-300">
+                <li><button onClick={() => navigateTo('privacy')} className="hover:text-white transition">Privacy Policy</button></li>
+                <li><button onClick={() => navigateTo('terms')} className="hover:text-white transition">Terms & Conditions</button></li>
+                <li><button onClick={() => navigateTo('terms')} className="hover:text-white transition">Monthly Payout Policy</button></li>
+                <li><span className="text-slate-400 block text-xs mt-2">Helpline: {siteConfig.contactPhone}</span></li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="border-t border-blue-900/60 pt-8 flex flex-col md:flex-row items-center justify-between text-xs text-slate-400">
+            <p>{siteConfig.brandName} {siteConfig.brandSub} | Pune, Maharashtra</p>
+            <div className="flex space-x-6 mt-4 md:mt-0">
+              <button onClick={() => navigateTo('privacy')} className="hover:text-white">Privacy Policy</button>
+              <button onClick={() => navigateTo('terms')} className="hover:text-white">Terms of Use</button>
+              <button onClick={() => navigateTo('contact')} className="hover:text-white">Support</button>
+            </div>
+          </div>
+
+          {/* Bottom-most Owner-Only Admin Portal Entry */}
+          <div className="border-t border-blue-900/40 mt-6 pt-5 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            <span className="text-slate-500">Private Management Console • Secured with Owner Authentication</span>
+            <button
+              onClick={openAdminPortal}
+              className="inline-flex items-center space-x-2 px-4 py-2 rounded-xl bg-slate-900/90 hover:bg-[#0757D5] text-slate-200 hover:text-white border border-blue-800/70 font-bold transition shadow">
+              <Lock className="w-3.5 h-3.5 text-amber-400" />
+              <span>Admin Portal</span>
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      {/* Animated Bottom-Right AI Assistant Chatbot */}
+      <AiAssistantWidget
+        brandName={siteConfig.brandName}
+        currentRoute={currentRoute}
+        onNavigate={(r) => navigateTo(r)}
+      />
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// HOME PAGE COMPONENT
+// ----------------------------------------------------------------------
+function HomePage({
+  navigateTo,
+  stats,
+  products,
+  offers,
+  siteConfig
+}: {
+  navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void;
+  stats: any;
+  products: any[];
+  offers: any[];
+  siteConfig: any;
+}) {
+  const [selectedSize, setSelectedSize] = useState('All');
+  const [selectedOfferFilter, setSelectedOfferFilter] = useState('All');
+  const [planMonths, setPlanMonths] = useState<number>(12);
+  const [page, setPage] = useState(1);
+  const pageSize = 9;
+
+  const filteredProducts = products.filter(p => {
+    const matchSize = selectedSize === 'All' || p.size === selectedSize;
+    const matchOffer = selectedOfferFilter === 'All' || p.offerType === selectedOfferFilter;
+    return matchSize && matchOffer;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const displayedProducts = filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  return (
+    <div className="space-y-14 pb-16">
+      {/* Hero Section */}
+      <section className="relative bg-gradient-to-r from-[#071B3A] via-[#0757D5] to-[#00A6E8] text-white overflow-hidden py-16 lg:py-24">
+        <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]"></div>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+            <div className="lg:col-span-7 space-y-6">
+              <div className="inline-flex items-center space-x-2 bg-white/10 backdrop-blur-md px-4 py-2 rounded-full border border-white/20 text-xs font-bold uppercase tracking-wider text-amber-200">
+                <Sparkles className="w-4 h-4 text-amber-300 animate-pulse" />
+                <span>{siteConfig.heroBadge}</span>
+              </div>
+              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-black tracking-tight leading-tight">
+                {siteConfig.heroTitle}
+              </h1>
+              <p className="text-base sm:text-lg text-slate-100 max-w-xl leading-relaxed">
+                {siteConfig.heroSubtitle}
+              </p>
+              <div className="flex flex-wrap gap-4 pt-2">
+                <button
+                  onClick={() => navigateTo('offers')}
+                  className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-7 py-4 rounded-2xl shadow-xl hover:scale-105 transition flex items-center space-x-3 text-base sm:text-lg">
+                  <span>{siteConfig.heroPrimaryBtn}</span>
+                  <ArrowRight className="w-5 h-5" />
+                </button>
+                <button
+                  onClick={() => navigateTo('products')}
+                  className="bg-white/15 hover:bg-white/25 text-white border border-white/30 backdrop-blur-md font-extrabold px-7 py-4 rounded-2xl shadow-lg transition flex items-center space-x-3 text-base sm:text-lg">
+                  <span>{siteConfig.heroSecondaryBtn}</span>
+                  <Tv className="w-5 h-5 text-cyan-300" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-8 border-t border-white/15">
+                <div>
+                  <div className="text-2xl sm:text-3xl font-black text-amber-300">50%–80%</div>
+                  <div className="text-xs text-slate-200 font-medium">Up To Monthly Subsidy</div>
+                </div>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-black text-cyan-300">8–12 Mo</div>
+                  <div className="text-xs text-slate-200 font-medium">Flexible Payout Plans</div>
+                </div>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-black text-emerald-300">{products.length || 108}+ TVs</div>
+                  <div className="text-xs text-slate-200 font-medium">All Sizes (24" to 85")</div>
+                </div>
+                <div>
+                  <div className="text-2xl sm:text-3xl font-black text-pink-300">₹15,000</div>
+                  <div className="text-xs text-slate-200 font-medium">Max Exchange Bonus</div>
+                </div>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 flex justify-center">
+              <div className="relative w-full max-w-lg">
+                <div className="absolute -inset-1 bg-gradient-to-r from-amber-400 to-cyan-400 rounded-3xl blur-xl opacity-30 animate-pulse"></div>
+                <div className="relative bg-white/10 backdrop-blur-xl border border-white/25 p-4 rounded-3xl shadow-2xl">
+                  <img
+                    src={siteConfig.heroImageUrl}
+                    alt="Smart LED TV"
+                    className="rounded-2xl shadow-lg w-full object-cover h-72 sm:h-80"
+                  />
+                  <div className="absolute top-8 right-8 bg-amber-400 text-[#071B3A] font-black px-4 py-2 rounded-2xl shadow-xl text-xs sm:text-sm border-2 border-white">
+                    {siteConfig.heroCardBadge}
+                  </div>
+                  <div className="absolute top-8 left-8 bg-emerald-500 text-white font-black px-3 py-1.5 rounded-xl shadow-lg text-xs border border-white/50">
+                    +₹15,000 EXCHANGE
+                  </div>
+                  <div className="mt-4 p-4 bg-white/95 text-[#071B3A] rounded-2xl shadow">
+                    <div className="flex items-center space-x-2 text-xs font-bold text-[#0757D5] uppercase">
+                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                      <span>{siteConfig.heroCardTitle}</span>
+                    </div>
+                    <div className="text-sm font-bold mt-1">{siteConfig.heroCardFooter}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Prominent Top Offer, Discount, Exchange & 50%-80% Monthly Subsidy Highlight Strip (Front & Top) */}
+      {siteConfig.showTopOfferStrip !== false && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 -mt-12 relative z-30">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+            <div
+              onClick={() => navigateTo('apply', { subsidyPercent: 80, subsidyMonths: 12 })}
+              className="bg-gradient-to-br from-emerald-600 to-teal-700 text-white p-6 rounded-3xl shadow-xl border border-emerald-400/30 cursor-pointer hover:-translate-y-1 transition group">
+              <div className="flex items-center justify-between">
+                <span className="bg-white/20 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase">Top Benefit</span>
+                <Percent className="w-6 h-6 text-amber-300 group-hover:scale-110 transition" />
+              </div>
+              <h3 className="text-xl font-black mt-3">50% – 80% Subsidy</h3>
+              <p className="text-emerald-100 text-xs mt-1">Credited monthly over 8 to 12 months directly on eligible LED TVs.</p>
+              <div className="mt-4 text-xs font-black text-amber-300 flex items-center space-x-1">
+                <span>Claim 80% Subsidy</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </div>
+
+            <div
+              onClick={() => navigateTo('eligibility')}
+              className="bg-gradient-to-br from-[#0757D5] to-blue-700 text-white p-6 rounded-3xl shadow-xl border border-blue-400/30 cursor-pointer hover:-translate-y-1 transition group">
+              <div className="flex items-center justify-between">
+                <span className="bg-white/20 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase">Monthly Plan</span>
+                <Calendar className="w-6 h-6 text-cyan-300 group-hover:scale-110 transition" />
+              </div>
+              <h3 className="text-xl font-black mt-3">8 to 12 Month Payouts</h3>
+              <p className="text-blue-100 text-xs mt-1">Choose 8, 9, 10, 11, or 12 months and calculate exact ₹/month credit.</p>
+              <div className="mt-4 text-xs font-black text-cyan-200 flex items-center space-x-1">
+                <span>Calculate Monthly Credit</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </div>
+
+            <div
+              onClick={() => navigateTo('offers')}
+              className="bg-gradient-to-br from-amber-500 to-orange-600 text-white p-6 rounded-3xl shadow-xl border border-amber-300/30 cursor-pointer hover:-translate-y-1 transition group">
+              <div className="flex items-center justify-between">
+                <span className="bg-white/20 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase">Exchange Deal</span>
+                <Repeat className="w-6 h-6 text-white group-hover:scale-110 transition" />
+              </div>
+              <h3 className="text-xl font-black mt-3">Up to ₹15,000 Exchange</h3>
+              <p className="text-amber-50 text-xs mt-1">Trade any old CRT, LCD, or LED TV + stack up to 45% festive discount.</p>
+              <div className="mt-4 text-xs font-black text-white flex items-center space-x-1">
+                <span>View {offers.length || 36}+ Offers</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </div>
+
+            <div
+              onClick={() => navigateTo('products')}
+              className="bg-gradient-to-br from-[#071B3A] to-slate-900 text-white p-6 rounded-3xl shadow-xl border border-slate-700 cursor-pointer hover:-translate-y-1 transition group">
+              <div className="flex items-center justify-between">
+                <span className="bg-cyan-500/20 text-cyan-300 px-2.5 py-1 rounded-lg text-[11px] font-black uppercase">Mega Catalog</span>
+                <Gift className="w-6 h-6 text-cyan-400 group-hover:scale-110 transition" />
+              </div>
+              <h3 className="text-xl font-black mt-3">{products.length || 108} LED TVs + Cashback</h3>
+              <p className="text-slate-300 text-xs mt-1">All inches (24" to 85") with up to ₹10,000 instant cashback & free wall mount.</p>
+              <div className="mt-4 text-xs font-black text-cyan-300 flex items-center space-x-1">
+                <span>Browse All {products.length || 108} TVs</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Quick Access Dual Cards */}
+      {siteConfig.showQuickCards && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div
+              onClick={() => navigateTo('offers')}
+              className="bg-white p-8 rounded-3xl shadow-xl border border-blue-100 hover:border-[#0757D5] transition group cursor-pointer flex items-center space-x-6">
+              <div className="w-16 h-16 rounded-2xl bg-blue-50 text-[#0757D5] flex items-center justify-center group-hover:scale-110 transition shrink-0">
+                <Tag className="w-8 h-8" />
+              </div>
+              <div className="flex-grow">
+                <div className="text-xs font-bold text-[#0757D5] uppercase tracking-wider">50%–80% Subsidy + Discounts</div>
+                <h2 className="text-2xl font-black text-[#071B3A] mt-1">Offers, Cashback & Exchange Deals</h2>
+                <p className="text-slate-600 text-sm mt-1">Explore {offers.length || 36}+ deals with 8–12 month subsidy payouts, UPI cashback & old TV exchange.</p>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-blue-50 text-[#0757D5] flex items-center justify-center group-hover:bg-[#0757D5] group-hover:text-white transition">
+                <ChevronRight className="w-5 h-5" />
+              </div>
+            </div>
+
+            <div
+              onClick={() => navigateTo('products')}
+              className="bg-white p-8 rounded-3xl shadow-xl border border-blue-100 hover:border-[#00A6E8] transition group cursor-pointer flex items-center space-x-6">
+              <div className="w-16 h-16 rounded-2xl bg-cyan-50 text-[#00A6E8] flex items-center justify-center group-hover:scale-110 transition shrink-0">
+                <Tv className="w-8 h-8" />
+              </div>
+              <div className="flex-grow">
+                <div className="text-xs font-bold text-[#00A6E8] uppercase tracking-wider">Complete {products.length || 108} TV Collection</div>
+                <h2 className="text-2xl font-black text-[#071B3A] mt-1">All Inches LED, QLED & OLED TVs</h2>
+                <p className="text-slate-600 text-sm mt-1">Browse 108+ models across 24", 32", 40", 43", 50", 55", 65", 75" & 85" screen sizes.</p>
+              </div>
+              <div className="w-10 h-10 rounded-full bg-cyan-50 text-[#00A6E8] flex items-center justify-center group-hover:bg-[#00A6E8] group-hover:text-white transition">
+                <ChevronRight className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Featured 108+ LED TV Models with Interactive 8-12 Month Subsidy Preview */}
+      {siteConfig.showFeaturedProducts && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 mb-6">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">
+                {products.length || 108} LED TVs • 50%–80% Monthly Subsidy + Exchange + Cashback
+              </span>
+              <h2 className="text-3xl font-black text-[#071B3A] mt-1">All Inch LED TV Models & Monthly Subsidy Plans</h2>
+            </div>
+
+            {/* Monthly Duration Preview Selector (8 to 12 Months) */}
+            <div className="bg-white border border-blue-200 rounded-2xl p-2 flex flex-wrap items-center gap-1.5 shadow-sm">
+              <span className="text-xs font-bold text-slate-500 px-2 flex items-center space-x-1">
+                <Calendar className="w-3.5 h-3.5 text-[#0757D5]" />
+                <span>Subsidy Plan:</span>
+              </span>
+              {MONTHLY_PLAN_OPTIONS.map(m => (
+                <button
+                  key={m}
+                  onClick={() => setPlanMonths(m)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-black transition ${planMonths === m ? 'bg-[#0757D5] text-white shadow' : 'text-slate-600 hover:bg-blue-50'}`}>
+                  {m} Mo
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Screen Size Filter Pills + Offer Type Pills */}
+          <div className="space-y-3 mb-8">
+            <div className="flex flex-wrap gap-2">
+              {ALL_TV_SIZES.map((size) => (
+                <button
+                  key={size}
+                  onClick={() => { setSelectedSize(size); setPage(1); }}
+                  className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition ${selectedSize === size ? 'bg-[#0757D5] text-white shadow-md' : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'}`}>
+                  {size}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2">
+                {['All', 'Up to 80% Subsidy', 'Exchange Offer', 'Instant Cashback', 'Mega Discount', 'Special Combo'].map(offerCat => (
+                  <button
+                    key={offerCat}
+                    onClick={() => { setSelectedOfferFilter(offerCat); setPage(1); }}
+                    className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition ${selectedOfferFilter === offerCat ? 'bg-amber-400 text-[#071B3A] shadow' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'}`}>
+                    {offerCat}
+                  </button>
+                ))}
+              </div>
+              <button
+                onClick={() => navigateTo('products')}
+                className="text-[#0757D5] hover:text-[#071B3A] font-bold text-sm flex items-center space-x-1.5">
+                <span>Explore Full {products.length || 108} TVs Catalog</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {displayedProducts.map((item, idx) => {
+              const subPct = Number(item.subsidyPercent || 70);
+              const totalSub = Math.round(((item.price || 0) * subPct) / 100);
+              const monthlyPayout = Math.round(totalSub / planMonths);
+
+              return (
+                <div key={item.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 hover:shadow-xl hover:border-blue-200 transition flex flex-col">
+                  {/* Prominent Top Offer Banner inside Card */}
+                  <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white px-4 py-2 flex items-center justify-between text-[11px] font-black">
+                    <span className="text-amber-300">{subPct}% SUBSIDY • {planMonths} MO PLAN</span>
+                    <span className="bg-white/15 px-2 py-0.5 rounded-md">{item.offerType || 'Special Deal'}</span>
+                  </div>
+
+                  <div className="relative h-48 bg-slate-100 overflow-hidden">
+                    <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover hover:scale-105 transition duration-500" />
+                    <span className="absolute top-3 right-3 bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
+                      {item.discount}
+                    </span>
+                    <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
+                      ₹{monthlyPayout.toLocaleString()}/mo
+                    </span>
+                    <span className="absolute bottom-3 left-3 bg-[#071B3A]/90 backdrop-blur-md text-white text-xs font-bold px-3 py-1 rounded-lg">
+                      {item.size}
+                    </span>
+                    {item.extraBadge && (
+                      <span className="absolute bottom-3 right-3 bg-amber-400 text-[#071B3A] text-[10px] font-black px-2.5 py-1 rounded-lg shadow">
+                        {item.extraBadge}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="p-5 flex flex-col flex-grow justify-between space-y-4">
+                    <div>
+                      <h3 className="font-bold text-[#071B3A] text-base sm:text-lg line-clamp-2">{item.name}</h3>
+                      <p className="text-xs text-slate-500 mt-1">{item.resolution}</p>
+
+                      <div className="flex items-baseline space-x-2 mt-3">
+                        <span className="text-2xl font-black text-[#0757D5]">₹{item.price?.toLocaleString()}</span>
+                        <span className="text-sm text-slate-400 line-through">₹{item.originalPrice?.toLocaleString()}</span>
+                      </div>
+
+                      <div className="mt-3 bg-emerald-50 border border-emerald-200 rounded-2xl p-3 space-y-1 text-xs">
+                        <div className="flex justify-between font-bold text-emerald-900">
+                          <span>{subPct}% Monthly Subsidy ({planMonths} mo):</span>
+                          <span>₹{monthlyPayout.toLocaleString()}/mo</span>
+                        </div>
+                        <div className="flex justify-between text-emerald-700 font-semibold">
+                          <span>Total Subsidy Credit:</span>
+                          <span>₹{totalSub.toLocaleString()}</span>
+                        </div>
+                        <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-emerald-200/70">
+                          <span>Exchange: +₹{(item.exchangeBonus || 0).toLocaleString()}</span>
+                          <span>Cashback: +₹{(item.cashback || 0).toLocaleString()}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => navigateTo('apply', {
+                        model: item.name,
+                        offer: `${item.size} ${item.brandSeries || ''} — ${subPct}% Subsidy`,
+                        subsidyPercent: subPct,
+                        subsidyMonths: planMonths,
+                        tvPrice: item.price
+                      })}
+                      className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition flex items-center justify-center space-x-2 text-sm">
+                      <span>Apply for {subPct}% Subsidy</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Pagination Controls */}
+          <div className="mt-8 flex flex-col sm:flex-row items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-blue-100 shadow-sm">
+            <span className="text-xs sm:text-sm font-bold text-slate-600">
+              Showing {displayedProducts.length} of {filteredProducts.length} LED TVs (Page {currentPage} of {totalPages})
+            </span>
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={currentPage <= 1}
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold disabled:opacity-40 hover:bg-slate-50 flex items-center space-x-1">
+                <ChevronLeft className="w-4 h-4" />
+                <span>Prev</span>
+              </button>
+              <button
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                disabled={currentPage >= totalPages}
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold disabled:opacity-40 hover:bg-slate-50 flex items-center space-x-1">
+                <span>Next</span>
+                <ChevronRight className="w-4 h-4" />
+              </button>
+              <button
+                onClick={() => navigateTo('products')}
+                className="px-4 py-2 rounded-xl bg-[#071B3A] text-white text-xs font-bold hover:bg-[#0757D5] transition">
+                View All {products.length} TVs
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Eligibility & Monthly Subsidy Calculator Banner */}
+      {siteConfig.showEligibilityBanner && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white rounded-3xl p-8 lg:p-12 shadow-2xl relative overflow-hidden flex flex-col lg:flex-row items-center justify-between">
+            <div className="absolute right-0 top-0 opacity-10 translate-x-12 -translate-y-12">
+              <Calculator className="w-96 h-96" />
+            </div>
+            <div className="space-y-4 max-w-2xl relative z-10">
+              <span className="bg-[#00A6E8] text-white text-xs font-extrabold px-3 py-1.5 rounded-lg uppercase tracking-wider">
+                50%–80% Monthly Subsidy Calculator
+              </span>
+              <h2 className="text-3xl lg:text-4xl font-black tracking-tight">Calculate Your 8 to 12 Month Subsidy Payout</h2>
+              <p className="text-slate-200 text-sm lg:text-base leading-relaxed">
+                Pick any TV from our 108+ catalog (24" to 85"), choose 50% to 80% subsidy, select 8 to 12 months duration, and add old TV exchange bonus in 30 seconds.
+              </p>
+            </div>
+            <div className="mt-8 lg:mt-0 relative z-10">
+              <button
+                onClick={() => navigateTo('eligibility')}
+                className="bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black px-8 py-4 rounded-2xl shadow-xl text-lg transition flex items-center space-x-3">
+                <span>Open Subsidy Calculator</span>
+                <ArrowRight className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* How It Works */}
+      {siteConfig.showHowItWorks && (
+        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          <div className="text-center max-w-2xl mx-auto mb-12">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">Simple 4-Step Process</span>
+            <h2 className="text-3xl font-black text-[#071B3A] mt-1">How 50%–80% Monthly Subsidy Works</h2>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-8">
+            {(siteConfig.howItWorksSteps || []).map((item: any, idx: number) => (
+              <div key={idx} className="bg-white p-8 rounded-3xl shadow-lg border border-blue-50 relative">
+                <div className="text-5xl font-black text-[#00A6E8]/20 absolute top-4 right-6">{item.step}</div>
+                <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#0757D5] font-black text-lg flex items-center justify-center mb-6">
+                  {item.step}
+                </div>
+                <h3 className="text-lg font-bold text-[#071B3A] mb-2">{item.title}</h3>
+                <p className="text-slate-600 text-sm">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// OFFERS & SUBSIDY DEALS PAGE (36+ Offers across 24" to 85")
+// ----------------------------------------------------------------------
+function OffersPage({ navigateTo, offers }: { navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void; offers: any[] }) {
+  const [filterType, setFilterType] = useState('All');
+  const [filterSize, setFilterSize] = useState('All');
+  const [previewMonths, setPreviewMonths] = useState<number>(12);
+
+  const filteredOffers = offers.filter(o => {
+    const matchesType = filterType === 'All' || o.type === filterType;
+    const matchesSize = filterSize === 'All' || o.size === filterSize;
+    return matchesType && matchesSize;
+  });
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+      <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white p-8 lg:p-12 rounded-3xl shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-4">
+          <span className="bg-amber-400 text-[#071B3A] text-xs font-black px-3 py-1.5 rounded-lg uppercase tracking-wider">
+            50% – 80% Subsidy + Discounts + Exchange
+          </span>
+          <h1 className="text-3xl lg:text-4xl font-black">All LED TV Offers & Monthly Subsidy Plans (24" to 85")</h1>
+          <p className="text-slate-200 text-sm max-w-2xl">
+            Compare {offers.length}+ verified deals featuring 50% to 80% monthly subsidy plans (8 to 12 months), exchange bonuses up to ₹15,000, and instant cashback.
+          </p>
+        </div>
+        <div className="bg-white/10 backdrop-blur-md p-5 rounded-2xl border border-white/20 space-y-2 shrink-0">
+          <span className="block text-xs font-bold uppercase text-cyan-200">Select Monthly Payout Preview:</span>
+          <div className="flex space-x-1.5">
+            {MONTHLY_PLAN_OPTIONS.map(m => (
+              <button
+                key={m}
+                onClick={() => setPreviewMonths(m)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition ${previewMonths === m ? 'bg-amber-400 text-[#071B3A]' : 'bg-white/15 text-white hover:bg-white/25'}`}>
+                {m} Mo
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-4">
+        <div className="flex flex-wrap gap-3">
+          {['All', '50%-80% Subsidy', 'Exchange Offer', 'Cashback', 'Special Discount'].map((type) => (
+            <button
+              key={type}
+              onClick={() => setFilterType(type)}
+              className={`px-5 py-2.5 rounded-xl font-bold text-sm transition ${filterType === type ? 'bg-[#0757D5] text-white shadow-md' : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-200'}`}>
+              {type}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {ALL_TV_SIZES.map((size) => (
+            <button
+              key={size}
+              onClick={() => setFilterSize(size)}
+              className={`px-4 py-2 rounded-xl font-bold text-xs transition ${filterSize === size ? 'bg-[#071B3A] text-white shadow' : 'bg-white text-slate-600 hover:bg-slate-100 border border-slate-200'}`}>
+              {size}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+        {filteredOffers.map((offer, idx) => {
+          const subPct = Number(offer.subsidyPercent || 70);
+          const totalSub = offer.totalSubsidy || Math.round(((offer.offerPrice || 0) * subPct) / 100);
+          const monthlyAmt = Math.round(totalSub / previewMonths);
+
+          return (
+            <div key={offer.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col justify-between">
+              <div className="bg-gradient-to-r from-emerald-600 to-teal-600 text-white px-5 py-2.5 flex items-center justify-between text-xs font-black">
+                <span>UP TO {subPct}% SUBSIDY</span>
+                <span>₹{monthlyAmt.toLocaleString()}/mo × {previewMonths} Mo</span>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center space-x-2">
+                    <span className="bg-red-600 text-white text-xs font-black px-3 py-1 rounded-xl">
+                      {offer.discountBadge || `${offer.discountPercentage}% OFF`}
+                    </span>
+                    {offer.size && (
+                      <span className="bg-[#071B3A] text-white text-xs font-bold px-2.5 py-1 rounded-lg">
+                        {offer.size}
+                      </span>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-bold text-slate-400">Valid till {offer.validUntil}</span>
+                </div>
+
+                <h3 className="text-xl font-black text-[#071B3A]">{offer.title}</h3>
+                <p className="text-xs font-bold text-[#0757D5]">{offer.model}</p>
+                <p className="text-slate-600 text-sm leading-relaxed">{offer.description}</p>
+
+                <div className="bg-blue-50/70 border border-blue-100 rounded-2xl p-3 text-xs space-y-1">
+                  <div className="flex justify-between font-bold text-[#071B3A]">
+                    <span>Total Subsidy ({subPct}%):</span>
+                    <span className="text-emerald-700">₹{totalSub.toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600 font-semibold">
+                    <span>Exchange Bonus:</span>
+                    <span>Up to ₹{(offer.exchangeBonus || 0).toLocaleString()}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600 font-semibold">
+                    <span>Instant Cashback:</span>
+                    <span>₹{(offer.cashback || 0).toLocaleString()}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-baseline space-x-2 pt-1">
+                  <span className="text-2xl font-black text-[#0757D5]">₹{offer.offerPrice?.toLocaleString()}</span>
+                  <span className="text-sm text-slate-400 line-through">₹{offer.originalPrice?.toLocaleString()}</span>
+                </div>
+              </div>
+
+              <div className="p-6 pt-0">
+                <button
+                  onClick={() => navigateTo('apply', {
+                    model: offer.model,
+                    offer: offer.title,
+                    subsidyPercent: subPct,
+                    subsidyMonths: previewMonths,
+                    tvPrice: offer.offerPrice
+                  })}
+                  className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow transition flex items-center justify-center space-x-2">
+                  <span>Book Offer & {subPct}% Subsidy</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// PRODUCTS CATALOG PAGE (ALL 108+ LED TVs WITH PAGINATION, SORT & FILTERS)
+// ----------------------------------------------------------------------
+function ProductsPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void; products: any[] }) {
+  const [selectedSize, setSelectedSize] = useState('All');
+  const [selectedOfferType, setSelectedOfferType] = useState('All');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [sortBy, setSortBy] = useState<'default' | 'subsidy_desc' | 'price_asc' | 'price_desc' | 'exchange_desc'>('default');
+  const [planMonths, setPlanMonths] = useState<number>(12);
+  const [page, setPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
+
+  const pageSize = 12;
+
+  const filteredProducts = products
+    .filter(p => {
+      const matchesSize = selectedSize === 'All' || p.size === selectedSize;
+      const matchesOffer = selectedOfferType === 'All' || p.offerType === selectedOfferType;
+      const q = searchTerm.trim().toLowerCase();
+      const matchesSearch = !q
+        || (p.name || '').toLowerCase().includes(q)
+        || (p.resolution || '').toLowerCase().includes(q)
+        || (p.size || '').toLowerCase().includes(q)
+        || (p.sku || '').toLowerCase().includes(q)
+        || (p.brandSeries || '').toLowerCase().includes(q);
+      return matchesSize && matchesOffer && matchesSearch;
+    })
+    .sort((a, b) => {
+      if (sortBy === 'subsidy_desc') return (b.subsidyPercent || 0) - (a.subsidyPercent || 0);
+      if (sortBy === 'price_asc') return (a.price || 0) - (b.price || 0);
+      if (sortBy === 'price_desc') return (b.price || 0) - (a.price || 0);
+      if (sortBy === 'exchange_desc') return (b.exchangeBonus || 0) - (a.exchangeBonus || 0);
+      return 0;
+    });
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / pageSize));
+  const currentPage = Math.min(page, totalPages);
+  const visibleProducts = showAll
+    ? filteredProducts
+    : filteredProducts.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div>
+          <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">
+            Complete {products.length} LED TV Collection (24" to 85")
+          </span>
+          <h1 className="text-3xl font-black text-[#071B3A] mt-1">All {products.length} LED TV Models & Monthly Subsidy</h1>
+          <p className="text-slate-600 text-sm mt-1">
+            Compare 50%–80% subsidy payouts (8–12 months), instant discounts up to 45%, cashback, and exchange bonuses.
+          </p>
+        </div>
+        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+          <div className="relative flex-grow sm:w-72">
+            <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-3.5" />
+            <input
+              type="text"
+              placeholder="Search model, series, SKU, size..."
+              value={searchTerm}
+              onChange={e => { setSearchTerm(e.target.value); setPage(1); }}
+              className="w-full pl-10 pr-4 py-3 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-medium"
+            />
+          </div>
+          <select
+            value={sortBy}
+            onChange={e => setSortBy(e.target.value as any)}
+            className="px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-[#071B3A]">
+            <option value="default">Sort: Featured</option>
+            <option value="subsidy_desc">Highest Subsidy (80% First)</option>
+            <option value="exchange_desc">Highest Exchange Bonus</option>
+            <option value="price_asc">Price: Low to High</option>
+            <option value="price_desc">Price: High to Low</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Filters & 8-12 Month Plan Switcher */}
+      <div className="bg-white p-5 rounded-3xl border border-blue-100 shadow-sm space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {ALL_TV_SIZES.map((size) => {
+            const count = size === 'All' ? products.length : products.filter(p => p.size === size).length;
+            return (
+              <button
+                key={size}
+                onClick={() => { setSelectedSize(size); setPage(1); }}
+                className={`px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition ${selectedSize === size ? 'bg-[#0757D5] text-white shadow-md' : 'bg-slate-50 text-slate-700 hover:bg-slate-100 border border-slate-200'}`}>
+                {size} ({count})
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pt-3 border-t border-slate-100">
+          <div className="flex flex-wrap gap-2">
+            {['All', 'Up to 80% Subsidy', 'Exchange Offer', 'Instant Cashback', 'Mega Discount', 'Special Combo'].map(offerCat => (
+              <button
+                key={offerCat}
+                onClick={() => { setSelectedOfferType(offerCat); setPage(1); }}
+                className={`px-3.5 py-1.5 rounded-xl font-bold text-xs transition ${selectedOfferType === offerCat ? 'bg-amber-400 text-[#071B3A] shadow' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}>
+                {offerCat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <span className="text-xs font-bold text-slate-500">Monthly Plan:</span>
+            {MONTHLY_PLAN_OPTIONS.map(m => (
+              <button
+                key={m}
+                onClick={() => setPlanMonths(m)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition ${planMonths === m ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                {m} Mo
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Results Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <p className="text-sm font-bold text-slate-600">
+          Displaying {visibleProducts.length} of {filteredProducts.length} matching LED TVs
+        </p>
+        <button
+          onClick={() => setShowAll(!showAll)}
+          className="text-xs font-black px-4 py-2 rounded-xl bg-white border border-blue-200 text-[#0757D5] hover:bg-blue-50 transition self-start">
+          {showAll ? 'Switch to Paginated View (12 / page)' : `Show All ${filteredProducts.length} TVs on One Page`}
+        </button>
+      </div>
+
+      {/* Product Grid */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
+        {visibleProducts.map((prod, idx) => {
+          const subPct = Number(prod.subsidyPercent || 70);
+          const totalSub = Math.round(((prod.price || 0) * subPct) / 100);
+          const monthlyAmt = Math.round(totalSub / planMonths);
+
+          return (
+            <div key={prod.id || idx} className="bg-white rounded-3xl overflow-hidden shadow-lg border border-blue-50 flex flex-col">
+              <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white px-4 py-2 flex items-center justify-between text-xs font-black">
+                <span className="text-amber-300">{subPct}% SUBSIDY • {planMonths} MO</span>
+                <span className="text-cyan-200">{prod.sku || prod.size}</span>
+              </div>
+
+              <div className="relative h-56 bg-slate-100 overflow-hidden">
+                <img src={prod.imageUrl} alt={prod.name} className="w-full h-full object-cover hover:scale-105 transition duration-500" />
+                <span className="absolute top-3 right-3 bg-red-600 text-white text-xs font-black px-3 py-1.5 rounded-xl">
+                  {prod.discount}
+                </span>
+                <span className="absolute top-3 left-3 bg-emerald-600 text-white text-xs font-black px-3 py-1.5 rounded-xl shadow">
+                  ₹{monthlyAmt.toLocaleString()}/mo
+                </span>
+                <span className="absolute bottom-3 left-3 bg-[#071B3A] text-white text-xs font-bold px-3 py-1 rounded-lg">
+                  {prod.size}
+                </span>
+                {prod.extraBadge && (
+                  <span className="absolute bottom-3 right-3 bg-amber-400 text-[#071B3A] text-[10px] font-black px-2.5 py-1 rounded-lg shadow">
+                    {prod.extraBadge}
+                  </span>
+                )}
+              </div>
+
+              <div className="p-6 flex flex-col flex-grow justify-between space-y-5">
+                <div className="space-y-3">
+                  <h3 className="text-lg font-black text-[#071B3A]">{prod.name}</h3>
+                  <div className="space-y-1.5 text-xs text-slate-600">
+                    <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.resolution}</span></div>
+                    <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.sound}</span></div>
+                    <div className="flex items-center space-x-2"><Check className="w-4 h-4 text-[#0757D5]" /><span>{prod.warranty || prod.connectivity}</span></div>
+                  </div>
+
+                  <div className="flex items-baseline space-x-3 pt-1">
+                    <span className="text-3xl font-black text-[#0757D5]">₹{prod.price?.toLocaleString()}</span>
+                    <span className="text-sm text-slate-400 line-through">₹{prod.originalPrice?.toLocaleString()}</span>
+                  </div>
+
+                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-3 text-xs space-y-1">
+                    <div className="flex justify-between font-bold text-emerald-900">
+                      <span>{subPct}% Monthly Subsidy ({planMonths} mo):</span>
+                      <span>₹{monthlyAmt.toLocaleString()}/month</span>
+                    </div>
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Total Subsidy Benefit:</span>
+                      <span>₹{totalSub.toLocaleString()}</span>
+                    </div>
+                    <div className="flex justify-between text-amber-800 font-semibold pt-1 border-t border-emerald-200/70">
+                      <span>Exchange: +₹{(prod.exchangeBonus || 0).toLocaleString()}</span>
+                      <span>Cashback: +₹{(prod.cashback || 0).toLocaleString()}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  onClick={() => navigateTo('apply', {
+                    model: prod.name,
+                    offer: `${prod.size} ${prod.brandSeries || ''} — ${subPct}% Monthly Subsidy`,
+                    subsidyPercent: subPct,
+                    subsidyMonths: planMonths,
+                    tvPrice: prod.price
+                  })}
+                  className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-3.5 rounded-xl shadow transition flex items-center justify-center space-x-2">
+                  <span>Apply ({subPct}% Subsidy • {planMonths} Mo)</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Pagination Bar */}
+      {!showAll && totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
+          <button
+            onClick={() => setPage(p => Math.max(1, p - 1))}
+            disabled={currentPage <= 1}
+            className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold disabled:opacity-40 hover:bg-slate-50">
+            Previous
+          </button>
+          {Array.from({ length: totalPages }, (_, i) => i + 1).map(pNum => (
+            <button
+              key={pNum}
+              onClick={() => setPage(pNum)}
+              className={`w-9 h-9 rounded-xl text-xs font-black transition ${currentPage === pNum ? 'bg-[#0757D5] text-white shadow' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'}`}>
+              {pNum}
+            </button>
+          ))}
+          <button
+            onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+            disabled={currentPage >= totalPages}
+            className="px-4 py-2 rounded-xl bg-white border border-slate-200 text-xs font-bold disabled:opacity-40 hover:bg-slate-50">
+            Next
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// SUBSIDY CALCULATOR (50%-80%, 8-12 MONTHS) & ELIGIBILITY CHECKER PAGE
+// ----------------------------------------------------------------------
+function EligibilityPage({ navigateTo, products }: { navigateTo: (r: PublicRoute, opts?: ApplyNavigationOptions) => void; products: any[] }) {
+  const [tvSize, setTvSize] = useState('43 Inch');
+  const sizeModels = products.filter(p => p.size === tvSize);
+  const [selectedModelName, setSelectedModelName] = useState('');
+  const [subsidyPercent, setSubsidyPercent] = useState<number>(80);
+  const [subsidyMonths, setSubsidyMonths] = useState<number>(12);
+  const [includeExchange, setIncludeExchange] = useState<boolean>(true);
+  const [district, setDistrict] = useState('Pune');
+  const [result, setResult] = useState<any>(null);
+
+  const activeModel =
+    sizeModels.find(p => p.name === selectedModelName)
+    || sizeModels[0]
+    || products[0]
+    || { name: 'Apex 43" 120Hz Gaming HDMI 2.1 Gaming TV', price: 22990, exchangeBonus: 5000, cashback: 2500 };
+
+  const tvPrice = Number(activeModel.price || 22990);
+  const totalSubsidy = Math.round((tvPrice * subsidyPercent) / 100);
+  const monthlyPayout = Math.round(totalSubsidy / subsidyMonths);
+  const exchangeBonus = includeExchange ? Number(activeModel.exchangeBonus || 4000) : 0;
+  const cashback = Number(activeModel.cashback || 2000);
+  const netCost = Math.max(0, tvPrice - totalSubsidy - exchangeBonus - cashback);
+
+  const handleCheck = (e: React.FormEvent) => {
+    e.preventDefault();
+    setResult({
+      eligible: true,
+      district,
+      tvSize,
+      model: activeModel.name,
+      tvPrice,
+      subsidyPercent,
+      subsidyMonths,
+      totalSubsidy,
+      monthlyPayout,
+      exchangeBonus,
+      cashback,
+      netCost
+    });
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">50%–80% Monthly Subsidy Calculator (8 to 12 Months)</span>
+        <h1 className="text-3xl font-black text-[#071B3A] mt-1">Check Eligibility & Calculate Monthly Subsidy</h1>
+        <p className="text-slate-600 text-sm mt-1">
+          Select any TV size (24" to 85"), pick 50% to 80% subsidy, choose an 8 to 12 month payout duration, and add old TV exchange bonus.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+        <div className="lg:col-span-7 bg-white p-8 rounded-3xl shadow-lg border border-blue-100">
+          <form onSubmit={handleCheck} className="space-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">LED TV Screen Size</label>
+                <select
+                  value={tvSize}
+                  onChange={e => {
+                    setTvSize(e.target.value);
+                    setSelectedModelName('');
+                  }}
+                  className="w-full p-3.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-semibold text-sm bg-slate-50">
+                  {ALL_TV_SIZES.filter(s => s !== 'All').map(size => (
+                    <option key={size} value={size}>{size} LED / QLED / OLED</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">District (Maharashtra)</label>
+                <select
+                  value={district}
+                  onChange={e => setDistrict(e.target.value)}
+                  className="w-full p-3.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-semibold text-sm bg-slate-50">
+                  {MAHARASHTRA_DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Select LED TV Model ({sizeModels.length} Models in {tvSize})</label>
+              <select
+                value={activeModel.name}
+                onChange={e => setSelectedModelName(e.target.value)}
+                className="w-full p-3.5 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-semibold text-sm bg-slate-50">
+                {sizeModels.map(p => (
+                  <option key={p.id} value={p.name}>
+                    {p.name} — ₹{p.price?.toLocaleString()} (Up to {p.subsidyPercent}% Subsidy)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Choose Subsidy Percentage (50% to 80%)</label>
+              <div className="grid grid-cols-4 sm:grid-cols-7 gap-2">
+                {SUBSIDY_PERCENT_OPTIONS.map(pct => (
+                  <button
+                    type="button"
+                    key={pct}
+                    onClick={() => setSubsidyPercent(pct)}
+                    className={`py-2.5 rounded-xl text-xs font-black transition ${subsidyPercent === pct ? 'bg-[#0757D5] text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Select Monthly Payout Duration (8 to 12 Months)</label>
+              <div className="grid grid-cols-5 gap-2">
+                {MONTHLY_PLAN_OPTIONS.map(m => (
+                  <button
+                    type="button"
+                    key={m}
+                    onClick={() => setSubsidyMonths(m)}
+                    className={`py-2.5 rounded-xl text-xs font-black transition ${subsidyMonths === m ? 'bg-emerald-600 text-white shadow' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'}`}>
+                    {m} Months
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center space-x-3 bg-amber-50 border border-amber-200 rounded-2xl p-4 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeExchange}
+                onChange={e => setIncludeExchange(e.target.checked)}
+                className="w-5 h-5 accent-[#0757D5]"
+              />
+              <span className="text-sm font-bold text-amber-950">
+                Include Old TV Exchange Bonus (+₹{(activeModel.exchangeBonus || 4000).toLocaleString()})
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg transition flex items-center justify-center space-x-2 text-lg">
+              <span>Verify Eligibility & Monthly Payout</span>
+              <ArrowRight className="w-5 h-5" />
+            </button>
+          </form>
+        </div>
+
+        <div className="lg:col-span-5 flex flex-col justify-center">
+          <div className={`p-8 rounded-3xl shadow-xl space-y-5 ${result ? 'bg-gradient-to-br from-emerald-600 to-teal-700 text-white' : 'bg-gradient-to-br from-[#071B3A] to-[#0757D5] text-white'}`}>
+            <div className="flex items-center justify-between">
+              <span className="bg-white/20 px-3 py-1 rounded-lg text-xs font-black uppercase">
+                {result ? 'Eligible & Verified' : 'Live Subsidy Preview'}
+              </span>
+              <CheckCircle2 className="w-7 h-7 text-amber-300" />
+            </div>
+
+            <div>
+              <div className="text-xs text-white/80 font-semibold">Monthly Subsidy Payout ({subsidyMonths} Months)</div>
+              <div className="text-4xl font-black text-amber-300 mt-1">₹{monthlyPayout.toLocaleString()}/month</div>
+            </div>
+
+            <div className="space-y-2.5 pt-4 border-t border-white/20 text-sm">
+              <div className="flex justify-between"><span>Selected Model:</span><span className="font-bold text-right max-w-[200px] truncate">{activeModel.name}</span></div>
+              <div className="flex justify-between"><span>TV Offer Price:</span><span className="font-bold">₹{tvPrice.toLocaleString()}</span></div>
+              <div className="flex justify-between"><span>Subsidy Rate:</span><span className="font-bold text-amber-300">{subsidyPercent}% Up To Subsidy</span></div>
+              <div className="flex justify-between"><span>Total Subsidy ({subsidyMonths} Mo):</span><span className="font-bold">₹{totalSubsidy.toLocaleString()}</span></div>
+              <div className="flex justify-between"><span>Exchange + Cashback:</span><span className="font-bold">₹{(exchangeBonus + cashback).toLocaleString()}</span></div>
+              <div className="flex justify-between pt-2 border-t border-white/20 text-base font-black">
+                <span>Net Effective Cost:</span>
+                <span className="text-emerald-200">₹{netCost.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between text-xs text-white/80"><span>District:</span><span>{district}, Maharashtra</span></div>
+            </div>
+
+            <button
+              onClick={() => navigateTo('apply', {
+                model: activeModel.name,
+                offer: `${tvSize} — ${subsidyPercent}% Subsidy (${subsidyMonths} Mo Plan)`,
+                subsidyPercent,
+                subsidyMonths,
+                exchangeIncluded: includeExchange ? `Yes (₹${exchangeBonus.toLocaleString()} Bonus)` : 'No',
+                tvPrice
+              })}
+              className="w-full bg-amber-400 hover:bg-amber-300 text-[#071B3A] font-black py-4 rounded-xl shadow transition text-center">
+              Continue to Apply With This Plan
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// APPLY FOR SUBSIDY / OFFER FORM PAGE (50%-80%, 8-12 MONTHS + INSTANT ADMIN STREAM)
+// ----------------------------------------------------------------------
+function ApplyPage({
+  navigateTo,
+  products,
+  offers,
+  prefill,
+  onApplicationCreated
+}: {
+  navigateTo: (r: PublicRoute) => void;
+  products: any[];
+  offers: any[];
+  prefill?: ApplyNavigationOptions;
+  onApplicationCreated: (app: any) => void;
+}) {
+  const defaultModel = prefill?.model || (products[3]?.name || 'Apex 43" 120Hz Gaming HDMI 2.1 Gaming TV');
+  const defaultOffer = prefill?.offer || (offers[0]?.title || '43 Inch Apex — UP TO 80% SUBSIDY');
+
+  const [sizeFilter, setSizeFilter] = useState('All');
+  const [formData, setFormData] = useState({
+    fullName: '',
+    mobile: '',
+    email: '',
+    address: '',
+    state: 'Maharashtra',
+    district: 'Pune',
+    pincode: '',
+    applicationType: '50%-80% Monthly Subsidy',
+    selectedItem: defaultOffer,
+    tvModel: defaultModel,
+    subsidyPercent: prefill?.subsidyPercent || 80,
+    subsidyMonths: prefill?.subsidyMonths || 12,
+    exchangeIncluded: prefill?.exchangeIncluded || 'Yes (Up to ₹15,000 Bonus)',
+    purchaseDate: '',
+    purchaseInvoiceDetails: 'INV-2026-' + Math.floor(1000 + Math.random() * 9000)
+  });
+
+  const [attachedDocs, setAttachedDocs] = useState<Array<{ name: string; type: string; size: string }>>([]);
+  const [submittedApp, setSubmittedApp] = useState<any>(null);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  const filteredModels = sizeFilter === 'All'
+    ? products
+    : products.filter(p => p.size === sizeFilter);
+
+  const matchedProduct = products.find(p => p.name === formData.tvModel);
+  const activePrice = matchedProduct ? Number(matchedProduct.price) : (prefill?.tvPrice || 24990);
+  const estimatedTotalSubsidy = Math.round((activePrice * Number(formData.subsidyPercent)) / 100);
+  const estimatedMonthlySubsidy = Math.round(estimatedTotalSubsidy / Number(formData.subsidyMonths));
+
+  const handleFileAttach = (docType: string, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (file.size > 5 * 1024 * 1024) {
+      setErrorMsg('Each file must be under 5MB.');
+      return;
+    }
+    setErrorMsg('');
+    const sizeKb = `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    setAttachedDocs(prev => [
+      ...prev.filter(d => d.type !== docType),
+      { name: file.name, type: docType, size: sizeKb }
+    ]);
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/applications', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...formData,
+          tvPrice: activePrice,
+          documents: attachedDocs
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Could not submit application.');
+        return;
+      }
+      setSubmittedApp(data);
+      onApplicationCreated(data);
+    } catch {
+      setErrorMsg('Network error submitting application. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (submittedApp) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 py-16 text-center space-y-6">
+        <div className="w-20 h-20 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-lg">
+          <CheckCircle2 className="w-12 h-12" />
+        </div>
+        <h1 className="text-4xl font-black text-[#071B3A]">Application Submitted Successfully!</h1>
+        <p className="text-slate-600">Your LED TV monthly subsidy application has been received and delivered instantly for verification.</p>
+
+        <div className="bg-white p-8 rounded-3xl shadow-xl border border-blue-100 max-w-lg mx-auto text-left space-y-4">
+          <div className="flex justify-between border-b pb-3">
+            <span className="text-slate-500 font-semibold">Application ID:</span>
+            <span className="font-black text-[#0757D5] text-lg">{submittedApp.id}</span>
+          </div>
+          <div className="flex justify-between border-b pb-3">
+            <span className="text-slate-500 font-semibold">Applicant Name:</span>
+            <span className="font-bold text-[#071B3A]">{submittedApp.fullName}</span>
+          </div>
+          <div className="flex justify-between border-b pb-3">
+            <span className="text-slate-500 font-semibold">Selected TV Model:</span>
+            <span className="font-bold text-[#071B3A] text-right max-w-[230px]">{submittedApp.tvModel}</span>
+          </div>
+          <div className="flex justify-between border-b pb-3">
+            <span className="text-slate-500 font-semibold">Subsidy Plan:</span>
+            <span className="font-black text-emerald-700">
+              {submittedApp.subsidyPercent}% • {submittedApp.subsidyMonths} Months
+            </span>
+          </div>
+          <div className="flex justify-between border-b pb-3">
+            <span className="text-slate-500 font-semibold">Monthly Credit:</span>
+            <span className="font-black text-[#0757D5]">
+              ₹{(submittedApp.monthlySubsidyAmount || 0).toLocaleString()}/mo (Total ₹{(submittedApp.totalSubsidyAmount || 0).toLocaleString()})
+            </span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-slate-500 font-semibold">Status:</span>
+            <span className="bg-amber-100 text-amber-800 text-xs font-bold px-3 py-1 rounded-full">{submittedApp.status}</span>
+          </div>
+        </div>
+
+        <div className="flex justify-center space-x-4 pt-4">
+          <button
+            onClick={() => navigateTo('track')}
+            className="bg-[#0757D5] text-white font-bold px-8 py-3.5 rounded-xl shadow hover:bg-blue-700 transition">
+            Track Application Status
+          </button>
+          <button
+            onClick={() => navigateTo('documents')}
+            className="bg-slate-100 text-[#0757D5] font-bold px-8 py-3.5 rounded-xl shadow hover:bg-slate-200 transition">
+            Upload More Documents
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-8">
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#0757D5]">50% – 80% Monthly Subsidy Application</span>
+        <h1 className="text-3xl font-black text-[#071B3A] mt-1">Apply for LED TV Subsidy, Exchange & Discount</h1>
+        <p className="text-slate-600 text-sm mt-1">
+          Choose any model from {products.length || 108}+ LED TVs (24" to 85"), select 50%–80% subsidy & 8–12 month payout duration.
+        </p>
+      </div>
+
+      {/* Live Monthly Subsidy Summary Card */}
+      <div className="bg-gradient-to-r from-[#071B3A] to-[#0757D5] text-white p-6 rounded-3xl shadow-lg grid grid-cols-2 sm:grid-cols-4 gap-4">
+        <div>
+          <span className="text-[11px] font-bold uppercase text-cyan-200">TV Offer Price</span>
+          <div className="text-2xl font-black mt-0.5">₹{activePrice.toLocaleString()}</div>
+        </div>
+        <div>
+          <span className="text-[11px] font-bold uppercase text-amber-200">Subsidy Rate</span>
+          <div className="text-2xl font-black text-amber-300 mt-0.5">{formData.subsidyPercent}% Up To</div>
+        </div>
+        <div>
+          <span className="text-[11px] font-bold uppercase text-emerald-200">Monthly Payout ({formData.subsidyMonths} Mo)</span>
+          <div className="text-2xl font-black text-emerald-300 mt-0.5">₹{estimatedMonthlySubsidy.toLocaleString()}/mo</div>
+        </div>
+        <div>
+          <span className="text-[11px] font-bold uppercase text-cyan-200">Total Subsidy Credit</span>
+          <div className="text-2xl font-black mt-0.5">₹{estimatedTotalSubsidy.toLocaleString()}</div>
+        </div>
+      </div>
+
+      <div className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100">
+        {errorMsg && (
+          <div className="mb-6 bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm font-semibold">
+            {errorMsg}
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="space-y-8">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Full Name *</label>
+              <input
+                type="text"
+                required
+                placeholder="Enter your full name"
+                value={formData.fullName}
+                onChange={e => setFormData({ ...formData, fullName: e.target.value })}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Mobile Number *</label>
+              <input
+                type="tel"
+                required
+                placeholder="Enter 10-digit mobile number"
+                value={formData.mobile}
+                onChange={e => setFormData({ ...formData, mobile: e.target.value })}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Email Address *</label>
+              <input
+                type="email"
+                required
+                placeholder="Enter email address"
+                value={formData.email}
+                onChange={e => setFormData({ ...formData, email: e.target.value })}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">Benefit Category *</label>
+              <select
+                value={formData.applicationType}
+                onChange={e => setFormData({ ...formData, applicationType: e.target.value })}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold bg-slate-50">
+                <option value="50%-80% Monthly Subsidy">50%–80% Monthly Subsidy</option>
+                <option value="50%-80% Monthly Subsidy + Cashback">Monthly Subsidy + Instant Cashback</option>
+                <option value="Exchange Bonus + 80% Subsidy">Old TV Exchange Bonus + Subsidy</option>
+                <option value="Festive Mega Discount">Festive Mega Discount (Up to 45% OFF)</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Subsidy % & Monthly Duration (8 to 12 Months) */}
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-6 grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <label className="block text-xs font-black text-emerald-900 uppercase mb-2">Subsidy Tier (50% to 80%) *</label>
+              <select
+                value={formData.subsidyPercent}
+                onChange={e => setFormData({ ...formData, subsidyPercent: Number(e.target.value) })}
+                className="w-full p-3.5 rounded-xl border border-emerald-300 bg-white text-sm font-black text-emerald-900">
+                {SUBSIDY_PERCENT_OPTIONS.map(pct => (
+                  <option key={pct} value={pct}>{pct}% Subsidy</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-emerald-900 uppercase mb-2">Monthly Plan (8 to 12 Months) *</label>
+              <select
+                value={formData.subsidyMonths}
+                onChange={e => setFormData({ ...formData, subsidyMonths: Number(e.target.value) })}
+                className="w-full p-3.5 rounded-xl border border-emerald-300 bg-white text-sm font-black text-emerald-900">
+                {MONTHLY_PLAN_OPTIONS.map(m => (
+                  <option key={m} value={m}>{m} Months Monthly Payout</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-emerald-900 uppercase mb-2">Old TV Exchange Bonus</label>
+              <select
+                value={formData.exchangeIncluded}
+                onChange={e => setFormData({ ...formData, exchangeIncluded: e.target.value })}
+                className="w-full p-3.5 rounded-xl border border-emerald-300 bg-white text-sm font-bold text-emerald-900">
+                <option value="Yes (Up to ₹15,000 Bonus)">Yes — Include Old TV Exchange</option>
+                <option value="No">No — Fresh Purchase Only</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-sm font-bold text-[#071B3A] mb-2">Complete Address *</label>
+            <textarea
+              required
+              rows={3}
+              placeholder="House/Plot No, Street, Locality, Landmark"
+              value={formData.address}
+              onChange={e => setFormData({ ...formData, address: e.target.value })}
+              className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+            ></textarea>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">State</label>
+              <input
+                type="text"
+                value={formData.state}
+                disabled
+                className="w-full p-4 rounded-xl border border-slate-200 bg-slate-100 text-sm font-semibold"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">District *</label>
+              <select
+                value={formData.district}
+                onChange={e => setFormData({ ...formData, district: e.target.value })}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold bg-slate-50">
+                {MAHARASHTRA_DISTRICTS.map(d => <option key={d} value={d}>{d}</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="block text-sm font-bold text-[#071B3A] mb-2">PIN Code *</label>
+              <input
+                type="text"
+                required
+                placeholder="6-digit PIN"
+                value={formData.pincode}
+                onChange={e => setFormData({ ...formData, pincode: e.target.value })}
+                className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-bold text-slate-500 mr-1">Filter TV List by Size:</span>
+              {ALL_TV_SIZES.map(sz => (
+                <button
+                  type="button"
+                  key={sz}
+                  onClick={() => setSizeFilter(sz)}
+                  className={`px-3 py-1 rounded-lg text-xs font-bold ${sizeFilter === sz ? 'bg-[#0757D5] text-white' : 'bg-slate-100 text-slate-700'}`}>
+                  {sz}
+                </button>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">Selected Offer *</label>
+                <select
+                  value={formData.selectedItem}
+                  onChange={e => setFormData({ ...formData, selectedItem: e.target.value })}
+                  className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold bg-slate-50">
+                  {offers.length > 0 ? (
+                    offers.map(o => (
+                      <option key={o.id} value={o.title}>{o.size ? `[${o.size}] ` : ''}{o.title}</option>
+                    ))
+                  ) : (
+                    <option value={formData.selectedItem}>{formData.selectedItem}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">
+                  LED TV Model ({filteredModels.length} Models) *
+                </label>
+                <select
+                  value={formData.tvModel}
+                  onChange={e => setFormData({ ...formData, tvModel: e.target.value })}
+                  className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold bg-slate-50">
+                  {filteredModels.length > 0 ? (
+                    filteredModels.map(p => (
+                      <option key={p.id} value={p.name}>
+                        {p.size} — {p.name} (₹{p.price?.toLocaleString()} • {p.subsidyPercent}% Sub)
+                      </option>
+                    ))
+                  ) : (
+                    <option value={formData.tvModel}>{formData.tvModel}</option>
+                  )}
+                </select>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">Purchase / Booking Date *</label>
+                <input
+                  type="date"
+                  required
+                  value={formData.purchaseDate}
+                  onChange={e => setFormData({ ...formData, purchaseDate: e.target.value })}
+                  className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">Purchase Invoice Number *</label>
+                <input
+                  type="text"
+                  required
+                  value={formData.purchaseInvoiceDetails}
+                  onChange={e => setFormData({ ...formData, purchaseInvoiceDetails: e.target.value })}
+                  className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Attach Supporting Documents */}
+          <div className="bg-blue-50/60 border border-blue-100 rounded-2xl p-6 space-y-4">
+            <h3 className="font-bold text-[#071B3A] text-sm flex items-center space-x-2">
+              <FileText className="w-4 h-4 text-[#0757D5]" />
+              <span>Attach Documents (Optional — JPG, PNG, PDF up to 5MB)</span>
+            </h3>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {['Purchase Invoice', 'Address Proof', 'ID / Exchange Proof'].map(docType => {
+                const attached = attachedDocs.find(d => d.type === docType);
+                return (
+                  <label key={docType} className="bg-white border border-slate-200 rounded-xl p-4 cursor-pointer hover:border-[#0757D5] transition block">
+                    <span className="block text-xs font-bold text-[#071B3A] mb-1">{docType}</span>
+                    <span className="text-xs text-slate-500 block truncate">
+                      {attached ? `Attached: ${attached.name} (${attached.size})` : 'Click to choose file'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png"
+                      className="hidden"
+                      onChange={e => handleFileAttach(docType, e.target.files)}
+                    />
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-black py-5 rounded-2xl shadow-xl text-lg transition flex items-center justify-center space-x-3">
+            {loading
+              ? <RefreshCw className="w-6 h-6 animate-spin" />
+              : <span>Submit Application ({formData.subsidyPercent}% Subsidy • ₹{estimatedMonthlySubsidy.toLocaleString()}/mo × {formData.subsidyMonths} Mo)</span>}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// DOCUMENT UPLOAD PAGE
+// ----------------------------------------------------------------------
+function DocumentsPage({ navigateTo }: { navigateTo: (r: PublicRoute) => void }) {
+  const [applicationId, setApplicationId] = useState('');
+  const [selectedFiles, setSelectedFiles] = useState<Array<{ name: string; type: string; size: string }>>([]);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  const handleFileSelect = (files: FileList | null) => {
+    if (!files) return;
+    const valid: Array<{ name: string; type: string; size: string }> = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      if (f.size <= 5 * 1024 * 1024) {
+        valid.push({
+          name: f.name,
+          type: 'Uploaded Document',
+          size: `${Math.max(1, Math.round(f.size / 1024))} KB`
+        });
+      }
+    }
+    setSelectedFiles(valid);
+  };
+
+  const handleUploadSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg('');
+    setErrorMsg('');
+    if (!applicationId.trim() || selectedFiles.length === 0) {
+      setErrorMsg('Please enter your Application ID and select at least one file.');
+      return;
+    }
+    try {
+      const res = await fetch(`/api/applications/${encodeURIComponent(applicationId.trim())}/documents`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ documents: selectedFiles })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Could not attach documents.');
+        return;
+      }
+      setStatusMsg(`Documents uploaded and attached to ${data.id} successfully!`);
+      setSelectedFiles([]);
+    } catch {
+      setErrorMsg('Upload failed. Please verify your Application ID.');
+    }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
+        <h1 className="text-3xl font-black text-[#071B3A]">Upload Documents</h1>
+        <p className="text-slate-600 text-sm mt-1">Securely upload purchase invoices, address proof, and ID proof for monthly subsidy verification.</p>
+      </div>
+
+      <form onSubmit={handleUploadSubmit} className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100 space-y-8">
+        <div>
+          <label className="block text-sm font-bold text-[#071B3A] mb-2">Your Application ID *</label>
+          <input
+            type="text"
+            required
+            placeholder="Enter your Application ID"
+            value={applicationId}
+            onChange={e => setApplicationId(e.target.value)}
+            className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-bold text-sm"
+          />
+        </div>
+
+        <label className="border-2 border-dashed border-blue-300 bg-blue-50/50 rounded-3xl p-12 text-center space-y-4 block cursor-pointer hover:bg-blue-50 transition">
+          <div className="w-16 h-16 rounded-2xl bg-blue-100 text-[#0757D5] flex items-center justify-center mx-auto">
+            <Upload className="w-8 h-8" />
+          </div>
+          <div>
+            <h3 className="text-xl font-bold text-[#071B3A]">Click to choose files</h3>
+            <p className="text-slate-500 text-sm mt-1">Supported: JPG, PNG, PDF (Max 5MB each)</p>
+          </div>
+          <input
+            type="file"
+            multiple
+            accept=".pdf,.jpg,.jpeg,.png"
+            className="hidden"
+            onChange={e => handleFileSelect(e.target.files)}
+          />
+        </label>
+
+        {selectedFiles.length > 0 && (
+          <div className="bg-blue-50 border border-blue-200 p-4 rounded-2xl space-y-2 text-sm">
+            <span className="font-bold text-[#071B3A] block">Selected Files:</span>
+            {selectedFiles.map((f, idx) => (
+              <div key={idx} className="flex justify-between text-xs font-semibold text-slate-700">
+                <span>{f.name}</span>
+                <span>{f.size}</span>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {statusMsg && (
+          <div className="bg-emerald-50 border border-emerald-200 p-5 rounded-2xl flex items-center space-x-3 text-emerald-800 font-bold text-sm">
+            <CheckCircle2 className="w-6 h-6 text-emerald-600 shrink-0" />
+            <span>{statusMsg}</span>
+          </div>
+        )}
+
+        {errorMsg && (
+          <div className="bg-red-50 border border-red-200 p-4 rounded-2xl text-red-700 font-semibold text-sm">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="flex flex-col sm:flex-row gap-4">
+          <button
+            type="submit"
+            className="flex-grow bg-[#0757D5] hover:bg-blue-700 text-white font-black py-4 rounded-xl shadow-lg transition">
+            Upload & Attach Documents
+          </button>
+          <button
+            type="button"
+            onClick={() => navigateTo('track')}
+            className="bg-slate-100 hover:bg-slate-200 text-[#0757D5] font-bold px-8 py-4 rounded-xl transition">
+            Track Application
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// TRACK APPLICATION PAGE
+// ----------------------------------------------------------------------
+function TrackPage() {
+  const [searchId, setSearchId] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+  const [appResult, setAppResult] = useState<any>(null);
+
+  const handleTrack = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setAppResult(null);
+    try {
+      const res = await fetch(`/api/applications/${encodeURIComponent(searchId.trim())}`);
+      if (res.ok) {
+        const data = await res.json();
+        setAppResult(data);
+      } else {
+        setErrorMsg('Application ID not found. Please verify your Application ID and try again.');
+      }
+    } catch {
+      setErrorMsg('Unable to check status right now.');
+    }
+  };
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
+        <h1 className="text-3xl font-black text-[#071B3A]">Track Your Application</h1>
+        <p className="text-slate-600 text-sm mt-1">Check live verification status and your 50%–80% monthly subsidy schedule (8–12 months).</p>
+      </div>
+
+      <div className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100 space-y-8">
+        <form onSubmit={handleTrack} className="flex gap-4">
+          <div className="relative flex-grow">
+            <Search className="w-5 h-5 text-slate-400 absolute left-4 top-4" />
+            <input
+              type="text"
+              required
+              placeholder="Enter your Application ID"
+              value={searchId}
+              onChange={e => setSearchId(e.target.value)}
+              className="w-full pl-12 pr-4 py-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] font-bold text-sm"
+            />
+          </div>
+          <button
+            type="submit"
+            className="bg-[#0757D5] hover:bg-blue-700 text-white font-bold px-8 py-4 rounded-xl shadow transition">
+            Track Status
+          </button>
+        </form>
+
+        {errorMsg && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-xl text-sm font-semibold">
+            {errorMsg}
+          </div>
+        )}
+
+        {appResult && (
+          <div className="space-y-8 pt-6 border-t">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between bg-blue-50/60 p-6 rounded-2xl gap-4">
+              <div>
+                <span className="text-xs font-bold text-slate-500 uppercase">Application ID</span>
+                <h3 className="text-2xl font-black text-[#0757D5]">{appResult.id}</h3>
+              </div>
+              <div>
+                <span className="text-xs font-bold text-slate-500 uppercase">Applicant Name</span>
+                <p className="font-bold text-[#071B3A]">{appResult.fullName}</p>
+              </div>
+              <div>
+                <span className="text-xs font-bold text-slate-500 uppercase">Current Status</span>
+                <span className="block bg-emerald-100 text-emerald-800 text-xs font-black px-3 py-1.5 rounded-full text-center mt-1">
+                  {appResult.status}
+                </span>
+              </div>
+            </div>
+
+            {/* Monthly Subsidy Schedule Card */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 bg-emerald-50 border border-emerald-200 p-5 rounded-2xl">
+              <div>
+                <span className="text-xs font-bold text-emerald-700 uppercase">Subsidy Rate</span>
+                <p className="text-xl font-black text-emerald-950">{appResult.subsidyPercent || 70}% Subsidy</p>
+              </div>
+              <div>
+                <span className="text-xs font-bold text-emerald-700 uppercase">Monthly Credit ({appResult.subsidyMonths || 12} Mo)</span>
+                <p className="text-xl font-black text-emerald-950">₹{(appResult.monthlySubsidyAmount || 0).toLocaleString()}/mo</p>
+              </div>
+              <div>
+                <span className="text-xs font-bold text-emerald-700 uppercase">Total Subsidy Amount</span>
+                <p className="text-xl font-black text-emerald-950">₹{(appResult.totalSubsidyAmount || 0).toLocaleString()}</p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+              {[
+                { title: 'Applied', date: appResult.date || '01 Nov', active: true },
+                { title: 'Verified', date: 'Checked', active: appResult.status === 'Verified' || appResult.status === 'Approved' },
+                { title: 'Approved', date: appResult.status === 'Approved' ? 'Cleared' : 'Pending', active: appResult.status === 'Approved' },
+                { title: 'Monthly Payout', date: appResult.status === 'Approved' ? `${appResult.subsidyMonths || 12} Mo Active` : 'Pending', active: appResult.status === 'Approved' }
+              ].map((step, idx) => (
+                <div key={idx} className={`p-4 rounded-2xl border ${step.active ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-slate-50 border-slate-200 text-slate-400'}`}>
+                  <div className="flex items-center space-x-2 font-bold text-sm">
+                    {step.active ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <Clock className="w-4 h-4" />}
+                    <span>{step.title}</span>
+                  </div>
+                  <span className="block text-xs mt-1 font-semibold">{step.date}</span>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-slate-50 p-6 rounded-2xl border">
+              <h4 className="font-bold text-[#071B3A] text-sm mb-1">Admin Remarks</h4>
+              <p className="text-slate-600 text-sm">{appResult.adminRemarks}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// CONTACT US PAGE
+// ----------------------------------------------------------------------
+function ContactPage({ siteConfig }: { siteConfig: any }) {
+  const [form, setForm] = useState({ name: '', email: '', mobile: '', message: '' });
+  const [sent, setSent] = useState(false);
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    fetch('/api/contact', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(form)
+    }).then(() => setSent(true)).catch(() => setSent(true));
+  };
+
+  return (
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-10">
+      <div className="bg-white p-8 rounded-3xl shadow-md border border-blue-50">
+        <h1 className="text-3xl font-black text-[#071B3A]">Contact Us</h1>
+        <p className="text-slate-600 text-sm mt-1">We are here to help you at Sainex LED TV Manufacturing Point, Pune, Maharashtra with 50%–80% monthly subsidies, exchange deals, and 108+ LED TV inquiries.</p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <div className="bg-white p-8 lg:p-12 rounded-3xl shadow-xl border border-blue-100 space-y-8">
+          <h2 className="text-2xl font-black text-[#071B3A]">Send Us a Message</h2>
+          {sent ? (
+            <div className="bg-emerald-50 border border-emerald-200 p-6 rounded-2xl text-emerald-800 font-bold">
+              Thank you! Your message has been sent to our support desk.
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="space-y-6">
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">Your Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={form.name}
+                  onChange={e => setForm({ ...form, name: e.target.value })}
+                  className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-bold text-[#071B3A] mb-2">Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={form.email}
+                    onChange={e => setForm({ ...form, email: e.target.value })}
+                    className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-bold text-[#071B3A] mb-2">Mobile Number</label>
+                  <input
+                    type="tel"
+                    value={form.mobile}
+                    onChange={e => setForm({ ...form, mobile: e.target.value })}
+                    className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-sm font-bold text-[#071B3A] mb-2">Message *</label>
+                <textarea
+                  required
+                  rows={4}
+                  value={form.message}
+                  onChange={e => setForm({ ...form, message: e.target.value })}
+                  className="w-full p-4 rounded-xl border border-slate-200 focus:outline-none focus:border-[#0757D5] text-sm font-semibold"
+                ></textarea>
+              </div>
+              <button
+                type="submit"
+                className="w-full bg-[#0757D5] hover:bg-blue-700 text-white font-bold py-4 rounded-xl shadow transition">
+                Send Message
+              </button>
+            </form>
+          )}
+        </div>
+
+        <div className="space-y-6">
+          <div className="bg-white p-8 rounded-3xl shadow-xl border border-blue-100 space-y-6">
+            <h3 className="text-xl font-black text-[#071B3A]">Helpline & Information</h3>
+            <div className="space-y-4 text-sm text-slate-700">
+              <div className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50">
+                <Phone className="w-6 h-6 text-[#0757D5]" />
+                <div>
+                  <span className="block text-xs text-slate-500 font-bold uppercase">Toll Free Helpline</span>
+                  <span className="font-black text-lg text-[#071B3A]">{siteConfig.contactPhone}</span>
+                </div>
+              </div>
+              <div className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50">
+                <Mail className="w-6 h-6 text-[#0757D5]" />
+                <div>
+                  <span className="block text-xs text-slate-500 font-bold uppercase">Support Email</span>
+                  <span className="font-black text-[#071B3A]">{siteConfig.contactEmail}</span>
+                </div>
+              </div>
+              <div className="flex items-center space-x-4 p-4 rounded-2xl bg-blue-50">
+                <MapPin className="w-6 h-6 text-[#0757D5]" />
+                <div>
+                  <span className="block text-xs text-slate-500 font-bold uppercase">Office Location</span>
+                  <span className="font-black text-[#071B3A]">{siteConfig.contactAddress}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------------
+// LEGAL PAGES
+// ----------------------------------------------------------------------
+function PrivacyPage({ siteConfig }: { siteConfig: any }) {
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-12 space-y-6 bg-white my-12 rounded-3xl shadow-lg border">
+      <h1 className="text-3xl font-black text-[#071B3A]">Privacy Policy</h1>
+      <p className="text-slate-600 text-sm leading-relaxed">
+        {siteConfig.brandName} {siteConfig.brandSub} respects your privacy and is committed to protecting your personal data. All data submitted is encrypted and securely stored for monthly subsidy, cashback, and exchange verification purposes only.
+      </p>
+    </div>
+  );
+}
+
+function TermsPage({ siteConfig }: { siteConfig: any }) {
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-12 space-y-6 bg-white my-12 rounded-3xl shadow-lg border">
+      <h1 className="text-3xl font-black text-[#071B3A]">Terms and Conditions</h1>
+      <p className="text-slate-600 text-sm leading-relaxed">
+        By accessing {siteConfig.brandName} ({siteConfig.brandSub}), you agree to abide by all verification guidelines of Sainex LED TV Manufacturing Point, Pune, Maharashtra regarding LED TV monthly subsidy plans (50%–80% over 8–12 months), cashback benefits, exchange deals, and product catalog applications.
+      </p>
+    </div>
+  );
+}
